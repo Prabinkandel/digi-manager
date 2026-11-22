@@ -57,6 +57,12 @@
   <main>
     <!-- HOME -->
     <section id="view-home" class="view">
+      <div class="quick-row">
+        <button class="quick-btn" data-add="customer">👤<span>+ Customer</span></button>
+        <button class="quick-btn" data-add="sale">💰<span>+ Sale</span></button>
+        <button class="quick-btn" data-add="spend">🧾<span>+ Spend</span></button>
+        <button class="quick-btn" data-goto="reports">📊<span>Reports</span></button>
+      </div>
       <h2>🎬 Netflix Profiles</h2>
       <div id="netflix-quota"></div>
       <h2 id="prime-quota-head" class="hidden">📺 Prime Video Profiles</h2>
@@ -92,6 +98,12 @@
     <!-- CUSTOMERS -->
     <section id="view-customers" class="view hidden">
       <div class="row"><h2>Customers</h2><button class="add-btn" data-add="customer">+ Add</button></div>
+      <div class="chips" id="cust-filter">
+        <button class="chip on" data-f="all">All</button>
+        <button class="chip" data-f="active">Active</button>
+        <button class="chip" data-f="expiring">Expiring ≤7d</button>
+        <button class="chip" data-f="expired">Expired</button>
+      </div>
       <input class="search" id="search-customers" placeholder="Search name, service, WhatsApp…">
       <div id="customers-list"></div>
     </section>

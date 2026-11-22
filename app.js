@@ -196,6 +196,7 @@ $('tabbar').addEventListener('click', function (e) {
 });
 $('btn-settings').addEventListener('click', function () { show('settings'); });
 $('btn-back').addEventListener('click', function () { show('home'); });
+document.addEventListener('click', function (e) { var g = e.target.closest('[data-goto]'); if (g) show(g.getAttribute('data-goto')); });
 
 /* ---------- rendering: home ---------- */
 function renderHome() {
@@ -394,6 +395,13 @@ function renderCustomers() {
     return (da === null ? 9999 : da) - (db === null ? 9999 : db);
   }).filter(function (c) {
     return !q || (c.name + ' ' + c.service + ' ' + (c.whatsapp || '') + ' ' + (c.plan || '')).toLowerCase().indexOf(q) >= 0;
+  }).filter(function (c) {
+    if (custFilter === 'all') return true;
+    var d = daysLeft(c.end);
+    if (custFilter === 'active') return !c.cancelled && (d === null || d >= 0);
+    if (custFilter === 'expiring') return !c.cancelled && d !== null && d >= 0 && d <= 7;
+    if (custFilter === 'expired') return !c.cancelled && d !== null && d < 0;
+    return true;
   });
   if (!list.length) { $('customers-list').innerHTML = '<div class="empty">' + (DB.customers.length ? 'No match found.' : 'No customers yet.<br>Tap + Add when you sell a subscription.') + '</div>'; return; }
   $('customers-list').innerHTML = list.map(function (c) {
@@ -528,6 +536,14 @@ $('report-period').addEventListener('click', function (e) {
   renderReports();
 });
 $('search-report').addEventListener('input', function (e) { reportQuery = e.target.value; renderReports(); });
+
+var custFilter = 'all';
+$('cust-filter').addEventListener('click', function (e) {
+  var b = e.target.closest('button'); if (!b) return;
+  custFilter = b.getAttribute('data-f');
+  $('cust-filter').querySelectorAll('.chip').forEach(function (c) { c.classList.toggle('on', c === b); });
+  renderCustomers();
+});
 
 function renderMoney() {
   var sT = sumWhere(DB.sales, function (s) { return inToday(s.date); });
