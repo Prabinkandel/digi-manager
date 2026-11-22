@@ -433,6 +433,9 @@ function sumWhere(arr, fn) { return arr.filter(fn).reduce(function (s, x) { retu
 /* ---------- rendering: reports ---------- */
 var reportPeriod = 'month';
 var reportQuery = '';
+function monthKeyOf(y, m) { return y + '-' + String(m).padStart(2, '0'); }
+function addMonthKey(y, m, n) { var t = (y * 12 + (m - 1)) + n; return monthKeyOf(Math.floor(t / 12), (t % 12) + 1); }
+function monthLabel(k) { var p = String(k).split('-'); return (MONTHS[parseInt(p[1], 10) - 1] || p[1]) + ' ' + p[0]; }
 function inPeriod(s) {
   if (reportPeriod === 'today') return inToday(s);
   if (reportPeriod === 'week') return inWeek(s);
@@ -472,6 +475,29 @@ function renderReports() {
     return '<div class="card"><div class="money-row"><div><div class="svc">' + esc(k) + '</div><div class="sub">' + p.n + ' order' + (p.n > 1 ? 's' : '') + ' · Sales ' + num(p.sales) + ' · Own cost ' + num(p.cost) + '</div></div><div class="' + (pl >= 0 ? 'amt-in' : 'amt-out') + '">' + (pl >= 0 ? '+' : '−') + num(Math.abs(pl)) + '</div></div></div>';
   }).join('') : '<div class="empty">No product activity in this period.</div>';
 
+  var inc = {}, cst = {};
+  DB.customers.filter(function (c) { return !c.cancelled; }).forEach(function (c) {
+    var amt = parseFloat(c.amount) || 0; if (amt <= 0 || !c.start) return;
+    var pm = planMonths(c.plan); var sy = parseInt(c.start.slice(0, 4), 10), sm = parseInt(c.start.slice(5, 7), 10);
+    for (var i = 0; i < pm; i++) { var k = addMonthKey(sy, sm, i); inc[k] = (inc[k] || 0) + amt / pm; }
+  });
+  var acctById = {}; DB.accounts.forEach(function (a) { acctById[a.id] = a; });
+  DB.spends.forEach(function (s) {
+    var amt = parseFloat(s.amount) || 0; if (amt <= 0) return;
+    var a = s.autoFrom ? acctById[s.autoFrom] : null;
+    if (a && a.purchase && a.expiry) {
+      var py = parseInt(a.purchase.slice(0, 4), 10), pmn = parseInt(a.purchase.slice(5, 7), 10);
+      var ey = parseInt(a.expiry.slice(0, 4), 10), em = parseInt(a.expiry.slice(5, 7), 10);
+      var months = Math.max(1, (ey - py) * 12 + (em - pmn));
+      for (var i = 0; i < months; i++) { var k2 = addMonthKey(py, pmn, i); cst[k2] = (cst[k2] || 0) + amt / months; }
+    } else if (s.date) { var k3 = s.date.slice(0, 7); cst[k3] = (cst[k3] || 0) + amt; }
+  });
+  var mkeys = Object.keys(inc).concat(Object.keys(cst)).filter(function (v, i, arr) { return arr.indexOf(v) === i; }).sort().reverse().slice(0, 8);
+  $('report-monthly').innerHTML = mkeys.length ? mkeys.map(function (k) {
+    var i2 = inc[k] || 0, c2 = cst[k] || 0, pl = i2 - c2;
+    return '<div class="card"><div class="money-row"><div><div class="svc">' + esc(monthLabel(k)) + '</div><div class="sub">Income ' + num(Math.round(i2)) + ' · Cost ' + num(Math.round(c2)) + '</div></div><div class="' + (pl >= 0 ? 'amt-in' : 'amt-out') + '">' + (pl >= 0 ? '+' : '−') + num(Math.round(Math.abs(pl))) + '</div></div></div>';
+  }).join('') : '<div class="empty">No monthly data yet.</div>';
+
   var q = reportQuery.trim().toLowerCase();
   var groups = {};
   DB.customers.filter(function (c) { return !c.cancelled; }).forEach(function (c) {
@@ -486,10 +512,12 @@ function renderReports() {
   $('report-customers').innerHTML = gkeys.length ? gkeys.map(function (k) {
     var list = groups[k].slice().sort(function (a, b) { return String(a.end || '').localeCompare(String(b.end || '')); });
     var gTot = list.reduce(function (a, c) { return a + (parseFloat(c.amount) || 0); }, 0);
-    return '<div class="card"><div class="money-row"><div><div class="svc">' + esc(k) + '</div><div class="sub">' + list.length + ' customer' + (list.length > 1 ? 's' : '') + ' · ' + num(gTot) + '</div></div></div>' +
+    var gMo = list.reduce(function (a, c) { return a + (parseFloat(c.amount) || 0) / planMonths(c.plan); }, 0);
+    return '<div class="card"><div class="money-row"><div><div class="svc">' + esc(k) + '</div><div class="sub">' + list.length + ' customer' + (list.length > 1 ? 's' : '') + ' · ' + num(gTot) + ' · ' + num(Math.round(gMo * 100) / 100) + '/month</div></div></div>' +
       list.map(function (c) {
         var dl = daysLeft(c.end);
-        return '<div class="sub rpt-line">' + esc(c.name || '—') + (c.plan ? ' · ' + esc(c.plan) : '') + (c.whatsapp ? ' · ' + esc(c.whatsapp) : '') + ' · till ' + fmtDate(c.end) + (dl !== null ? ' (' + (dl < 0 ? 'expired' : dl + 'd left') + ')' : '') + ' — <b>' + num(c.amount) + '</b></div>';
+        var mo = (parseFloat(c.amount) || 0) / planMonths(c.plan);
+        return '<div class="sub rpt-line">' + esc(c.name || '—') + (c.plan ? ' · ' + esc(c.plan) : '') + (c.whatsapp ? ' · ' + esc(c.whatsapp) : '') + ' · till ' + fmtDate(c.end) + (dl !== null ? ' (' + (dl < 0 ? 'expired' : dl + 'd left') + ')' : '') + ' · ≈ ' + num(Math.round(mo * 100) / 100) + '/mo — <b>' + num(c.amount) + '</b></div>';
       }).join('') + '</div>';
   }).join('') : '<div class="empty">No customers match.</div>';
 }
