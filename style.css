@@ -137,3 +137,5 @@ main{padding:4px 14px 20px;max-width:640px;margin:0 auto}
 .dprof-name{font-weight:700;margin-bottom:2px}
 .dprof-cust{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding:6px 0;border-top:1px solid var(--line)}
 .dprof-cust .sub{color:var(--mut);font-size:12.5px;margin-top:2px}
+
+.rpt-line{margin-top:5px;padding-top:5px;border-top:1px dashed var(--line);line-height:1.5}

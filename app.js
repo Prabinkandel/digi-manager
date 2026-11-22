@@ -183,7 +183,7 @@ $('pin-pad').addEventListener('click', function (e) {
 var currentTab = 'home';
 function show(tab) {
   currentTab = tab;
-  ['home', 'accounts', 'emails', 'customers', 'money', 'settings'].forEach(function (v) {
+  ['home', 'accounts', 'emails', 'customers', 'money', 'reports', 'settings'].forEach(function (v) {
     $('view-' + v).classList.toggle('hidden', v !== tab);
   });
   var btns = $('tabbar').querySelectorAll('button');
@@ -430,6 +430,75 @@ function renderCustomers() {
 
 /* ---------- rendering: money ---------- */
 function sumWhere(arr, fn) { return arr.filter(fn).reduce(function (s, x) { return s + (parseFloat(x.amount) || 0); }, 0); }
+/* ---------- rendering: reports ---------- */
+var reportPeriod = 'month';
+var reportQuery = '';
+function inPeriod(s) {
+  if (reportPeriod === 'today') return inToday(s);
+  if (reportPeriod === 'week') return inWeek(s);
+  if (reportPeriod === 'month') return inMonth(s);
+  return true;
+}
+function renderReports() {
+  if (!$('report-stats')) return;
+  var sales = DB.sales.filter(function (s) { return inPeriod(s.date); });
+  var spends = DB.spends.filter(function (s) { return inPeriod(s.date); });
+  var tot = sales.reduce(function (a, s) { return a + (parseFloat(s.amount) || 0); }, 0);
+  var xTot = spends.reduce(function (a, s) { return a + (parseFloat(s.amount) || 0); }, 0);
+  var stats = [
+    { n: String(sales.length), l: 'Orders', c: '' },
+    { n: num(tot), l: 'Sales', c: 'green' },
+    { n: num(xTot), l: 'Spends', c: 'red' },
+    { n: num(tot - xTot), l: 'Profit', c: tot - xTot >= 0 ? 'green' : 'red' }
+  ];
+  $('report-stats').innerHTML = stats.map(function (s) { return '<div class="stat"><div class="num ' + s.c + '">' + s.n + '</div><div class="lbl">' + s.l + '</div></div>'; }).join('');
+
+  var byDay = {};
+  sales.forEach(function (s) { var d = s.date || '—'; (byDay[d] = byDay[d] || []).push(s); });
+  var days = Object.keys(byDay).sort().reverse();
+  $('report-daily').innerHTML = days.length ? days.map(function (d) {
+    var rows = byDay[d].slice().sort(function (a, b) { return String(a.customer || '').localeCompare(String(b.customer || '')); });
+    var dTot = rows.reduce(function (a, s) { return a + (parseFloat(s.amount) || 0); }, 0);
+    return '<div class="card"><div class="money-row"><div><div class="svc">🗓️ ' + esc(fmtDate(d)) + '</div><div class="sub">' + rows.length + ' order' + (rows.length > 1 ? 's' : '') + '</div></div><div class="amt-in">' + num(dTot) + '</div></div>' +
+      rows.map(function (s) { return '<div class="sub rpt-line">' + esc(s.customer || '—') + ' · ' + esc(s.product || '') + (s.plan ? ' (' + esc(s.plan) + ')' : '') + (s.payment ? ' · ' + esc(s.payment) : '') + ' — <b>' + num(s.amount) + '</b></div>'; }).join('') + '</div>';
+  }).join('') : '<div class="empty">No sales in this period.</div>';
+
+  var byProd = {};
+  sales.forEach(function (s) { var k = s.product || 'Other'; byProd[k] = byProd[k] || { n: 0, tot: 0 }; byProd[k].n++; byProd[k].tot += parseFloat(s.amount) || 0; });
+  var pkeys = Object.keys(byProd).sort(function (a, b) { return byProd[b].tot - byProd[a].tot; });
+  $('report-products').innerHTML = pkeys.length ? pkeys.map(function (k) {
+    return '<div class="card"><div class="money-row"><div><div class="svc">' + esc(k) + '</div><div class="sub">' + byProd[k].n + ' order' + (byProd[k].n > 1 ? 's' : '') + '</div></div><div class="amt-in">' + num(byProd[k].tot) + '</div></div></div>';
+  }).join('') : '<div class="empty">No product sales in this period.</div>';
+
+  var q = reportQuery.trim().toLowerCase();
+  var groups = {};
+  DB.customers.filter(function (c) { return !c.cancelled; }).forEach(function (c) {
+    var k = c.service || 'Other';
+    if (q) {
+      var hay = (k + ' ' + (c.name || '') + ' ' + (c.whatsapp || '') + ' ' + (c.plan || '')).toLowerCase();
+      if (hay.indexOf(q) === -1) return;
+    }
+    (groups[k] = groups[k] || []).push(c);
+  });
+  var gkeys = Object.keys(groups).sort();
+  $('report-customers').innerHTML = gkeys.length ? gkeys.map(function (k) {
+    var list = groups[k].slice().sort(function (a, b) { return String(a.end || '').localeCompare(String(b.end || '')); });
+    var gTot = list.reduce(function (a, c) { return a + (parseFloat(c.amount) || 0); }, 0);
+    return '<div class="card"><div class="money-row"><div><div class="svc">' + esc(k) + '</div><div class="sub">' + list.length + ' customer' + (list.length > 1 ? 's' : '') + ' · ' + num(gTot) + '</div></div></div>' +
+      list.map(function (c) {
+        var dl = daysLeft(c.end);
+        return '<div class="sub rpt-line">' + esc(c.name || '—') + (c.plan ? ' · ' + esc(c.plan) : '') + (c.whatsapp ? ' · ' + esc(c.whatsapp) : '') + ' · till ' + fmtDate(c.end) + (dl !== null ? ' (' + (dl < 0 ? 'expired' : dl + 'd left') + ')' : '') + ' — <b>' + num(c.amount) + '</b></div>';
+      }).join('') + '</div>';
+  }).join('') : '<div class="empty">No customers match.</div>';
+}
+$('report-period').addEventListener('click', function (e) {
+  var b = e.target.closest('button'); if (!b) return;
+  reportPeriod = b.getAttribute('data-p');
+  $('report-period').querySelectorAll('.chip').forEach(function (c) { c.classList.toggle('on', c === b); });
+  renderReports();
+});
+$('search-report').addEventListener('input', function (e) { reportQuery = e.target.value; renderReports(); });
+
 function renderMoney() {
   var sT = sumWhere(DB.sales, function (s) { return inToday(s.date); });
   var sW = sumWhere(DB.sales, function (s) { return inWeek(s.date); });
@@ -472,7 +541,7 @@ function renderMoney() {
   }).join('') : '<div class="empty">No money activity this month yet.</div>';
 }
 
-function renderAll() { renderHome(); renderAccounts(); renderEmails(); renderCustomers(); renderMoney(); }
+function renderAll() { renderHome(); renderAccounts(); renderEmails(); renderCustomers(); renderMoney(); renderReports(); }
 
 /* ---------- global click: reveal / edit / delete ---------- */
 document.addEventListener('click', function (e) {
