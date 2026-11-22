@@ -464,11 +464,13 @@ function renderReports() {
   }).join('') : '<div class="empty">No sales in this period.</div>';
 
   var byProd = {};
-  sales.forEach(function (s) { var k = s.product || 'Other'; byProd[k] = byProd[k] || { n: 0, tot: 0 }; byProd[k].n++; byProd[k].tot += parseFloat(s.amount) || 0; });
-  var pkeys = Object.keys(byProd).sort(function (a, b) { return byProd[b].tot - byProd[a].tot; });
+  sales.forEach(function (s) { var k = s.product || 'Other'; byProd[k] = byProd[k] || { n: 0, sales: 0, cost: 0 }; byProd[k].n++; byProd[k].sales += parseFloat(s.amount) || 0; });
+  spends.forEach(function (s) { var k = s.product || 'Other spends'; byProd[k] = byProd[k] || { n: 0, sales: 0, cost: 0 }; byProd[k].cost += parseFloat(s.amount) || 0; });
+  var pkeys = Object.keys(byProd).sort(function (a, b) { return (byProd[b].sales - byProd[b].cost) - (byProd[a].sales - byProd[a].cost); });
   $('report-products').innerHTML = pkeys.length ? pkeys.map(function (k) {
-    return '<div class="card"><div class="money-row"><div><div class="svc">' + esc(k) + '</div><div class="sub">' + byProd[k].n + ' order' + (byProd[k].n > 1 ? 's' : '') + '</div></div><div class="amt-in">' + num(byProd[k].tot) + '</div></div></div>';
-  }).join('') : '<div class="empty">No product sales in this period.</div>';
+    var p = byProd[k]; var pl = p.sales - p.cost;
+    return '<div class="card"><div class="money-row"><div><div class="svc">' + esc(k) + '</div><div class="sub">' + p.n + ' order' + (p.n > 1 ? 's' : '') + ' · Sales ' + num(p.sales) + ' · Own cost ' + num(p.cost) + '</div></div><div class="' + (pl >= 0 ? 'amt-in' : 'amt-out') + '">' + (pl >= 0 ? '+' : '−') + num(Math.abs(pl)) + '</div></div></div>';
+  }).join('') : '<div class="empty">No product activity in this period.</div>';
 
   var q = reportQuery.trim().toLowerCase();
   var groups = {};
