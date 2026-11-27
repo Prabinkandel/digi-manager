@@ -116,24 +116,6 @@ function profilesOf(accountId) {
   });
   return out;
 }
-function renderSlots() {
-  var el = $('slots-board'); if (!el) return;
-  if (!DB.accounts.length) { el.innerHTML = '<div class="empty">No accounts yet.</div>'; return; }
-  el.innerHTML = DB.accounts.map(function (a) {
-    var total = parseInt(a.slots, 10) || 0;
-    var profs = profilesOf(a.id);
-    var used = profs.length, free = Math.max(0, total - used);
-    var status = total === 0 ? '' : (free === 0 ? '<b style="color:var(--red)">FULLY PACKED</b>' : '<b style="color:var(--green)">' + free + ' remaining</b>');
-    var boxes = '';
-    for (var i = 0; i < total; i++) {
-      boxes += i < used ? '<span class="slot filled">' + esc(profs[i]) + '</span>' : '<span class="slot free">Free</span>';
-    }
-    for (var j = total; j < used; j++) boxes += '<span class="slot filled">' + esc(profs[j]) + '</span>';
-    return '<div class="card"><div class="top"><div><div class="svc">' + esc(a.service) + '</div><div class="sub">' + esc(a.login) + '</div></div><div>' + status + '</div></div>' +
-      '<div class="slots">' + boxes + '</div>' +
-      '<div class="meta">Profiles: <b>' + used + ' used</b> of ' + total + '</div></div>';
-  }).join('');
-}
 function slotTag(a) {
   var total = parseInt(a.slots, 10) || 0;
   if (!total) return '';
@@ -309,7 +291,7 @@ function renderHome() {
   });
   DB.accounts.forEach(function (a) {
     var dl = daysLeft(a.expiry);
-    if (dl !== null && dl <= 7) items.push({ kind: 'Account', name: a.service, svc: a.login, end: a.expiry, dl: dl, wa: '', plan: '' });
+    if (dl !== null && dl <= 7) items.push({ kind: 'MAIN ACCOUNT', name: a.service, svc: a.login, end: a.expiry, dl: dl, wa: '', plan: '' });
   });
   items.sort(function (x, y) { return x.dl - y.dl; });
   if (!items.length) {
@@ -327,24 +309,9 @@ function renderHome() {
         if (it.dl < 0) inner += '<button class="mini-btn canc" data-cancel="' + it.cid + '">🚫 Cancel</button>';
         acts = '<div class="actions">' + inner + '</div>';
       }
-      return '<div class="card ' + leftClass(it.dl) + '"><div class="top"><div><div class="svc">' + esc(it.name) + '</div><div class="sub">' + it.kind + ' · ' + esc(it.svc) + '</div></div>' + badge(it.dl) + '</div><div class="meta">Ends: <b>' + fmtDate(it.end) + '</b></div>' + acts + '</div>';
+      return '<div class="card ' + leftClass(it.dl) + '"><div class="top"><div><div class="svc">' + esc(it.name) + '</div><div class="sub">' + it.kind + ' · ' + esc(it.svc) + '</div></div>' + badge(it.dl) + '</div><div class="meta">' + (it.kind === 'MAIN ACCOUNT' ? 'MAIN ACCOUNT EXPIRY: ' : 'Ends: ') + '<b>' + fmtDate(it.end) + '</b></div>' + acts + '</div>';
     }).join('');
   }
-  var active = DB.customers.filter(function (c) { var d = daysLeft(c.end); return !c.cancelled && d !== null && d >= 0; }).length;
-  var expired = DB.customers.filter(function (c) { var d = daysLeft(c.end); return !c.cancelled && d !== null && d < 0; }).length;
-  var freeSlots = DB.accounts.reduce(function (sum, a) { return sum + Math.max(0, (parseInt(a.slots, 10) || 0) - assignedCount(a.id)); }, 0);
-  var incomeM = DB.sales.filter(function (s) { return inMonth(s.date); }).reduce(function (s, x) { return s + (parseFloat(x.amount) || 0); }, 0);
-  var spendM = DB.spends.filter(function (s) { return inMonth(s.date); }).reduce(function (s, x) { return s + (parseFloat(x.amount) || 0); }, 0);
-  var stats = [
-    { n: active, l: 'Active Customers', c: 'green' },
-    { n: items.length, l: 'Expiring This Week', c: 'yellow' },
-    { n: expired, l: 'Expired', c: 'red' },
-    { n: freeSlots, l: 'Free Slots', c: '' },
-    { n: num(incomeM), l: 'Income This Month', c: 'green' },
-    { n: num(incomeM - spendM), l: 'Profit This Month', c: incomeM - spendM >= 0 ? 'green' : 'red' }
-  ];
-  $('stats').innerHTML = stats.map(function (s) { return '<div class="stat"><div class="num ' + s.c + '">' + s.n + '</div><div class="lbl">' + s.l + '</div></div>'; }).join('');
-  renderSlots();
   renderNetflixQuota();
   renderPrimeQuota();
   renderDashboard();
