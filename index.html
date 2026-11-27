@@ -54,15 +54,33 @@
     <button id="btn-settings" class="icon-btn" aria-label="Settings">⚙️</button>
   </header>
 
+  <div id="subnav">
+    <button data-goto="renewals">🔄 Renewal Center</button>
+    <button data-goto="reports">📊 Reports</button>
+    <button data-goto="emails">✉️ Emails</button>
+    <button data-goto="settings">⚙️ Settings</button>
+  </div>
+
   <main>
     <!-- HOME -->
     <section id="view-home" class="view">
-      <div class="quick-row">
+      <div class="quick-row five">
+        <button class="quick-btn" data-add="order">🧾<span>+ Order</span></button>
         <button class="quick-btn" data-add="customer">👤<span>+ Customer</span></button>
-        <button class="quick-btn" data-add="sale">💰<span>+ Sale</span></button>
-        <button class="quick-btn" data-add="spend">🧾<span>+ Spend</span></button>
-        <button class="quick-btn" data-goto="reports">📊<span>Reports</span></button>
+        <button class="quick-btn" data-add="account">🔑<span>+ Account</span></button>
+        <button class="quick-btn" data-add="spend">💸<span>+ Expense</span></button>
+        <button class="quick-btn" data-goto="orders">💵<span>+ Payment</span></button>
       </div>
+      <h2>💼 Business Today</h2>
+      <div class="stats dash" id="dash-finance"></div>
+      <h2>👥 Subscriptions</h2>
+      <div class="stats dash" id="dash-subs"></div>
+      <h2>🛒 Recent Orders</h2>
+      <div id="dash-recent"></div>
+      <h2>🔑 Main Account Alerts</h2>
+      <div id="dash-acct-alerts"></div>
+      <h2>🟢 Accounts — Available Profiles</h2>
+      <div id="dash-avail"></div>
       <h2>🎬 Netflix Profiles</h2>
       <div id="netflix-quota"></div>
       <h2 id="prime-quota-head" class="hidden">📺 Prime Video Profiles</h2>
@@ -74,6 +92,26 @@
       <h2>🎬 Profile Slots</h2>
       <div id="slots-board">
       <div class="tip">Tap ⚙️ Settings to back up your data (Export) — your records live only on this phone.</div>
+    </section>
+
+    <!-- ORDERS -->
+    <section id="view-orders" class="view hidden">
+      <div class="row"><h2>🧾 Orders</h2><button class="add-btn" data-add="order">+ Add Order</button></div>
+      <div class="stats dash" id="orders-stats"></div>
+      <div class="chips" id="order-filter">
+        <button class="chip on" data-p="today">Today</button>
+        <button class="chip" data-p="week">This Week</button>
+        <button class="chip" data-p="month">This Month</button>
+        <button class="chip" data-p="all">All Time</button>
+      </div>
+      <div id="orders-list"></div>
+    </section>
+
+    <!-- RENEWALS -->
+    <section id="view-renewals" class="view hidden">
+      <div class="row"><h2>🔄 Renewal Center</h2></div>
+      <div class="tip" style="margin:0 0 10px">Renewals are grouped by urgency. Tap WhatsApp to send the renewal message with the customer's real name, product and expiry date, or Copy Message. Renew keeps the same profile — an active subscription renews from its current expiry, an expired one from today. Renewal sales are never recorded twice.</div>
+      <div id="renewals-list"></div>
     </section>
 
     <!-- ACCOUNTS -->
@@ -101,20 +139,29 @@
       <div class="chips" id="cust-filter">
         <button class="chip on" data-f="all">All</button>
         <button class="chip" data-f="active">Active</button>
-        <button class="chip" data-f="expiring">Expiring ≤7d</button>
+        <button class="chip" data-f="today">Expiring Today</button>
+        <button class="chip" data-f="3days">Next 3 Days</button>
+        <button class="chip" data-f="expiring">Next 7 Days</button>
         <button class="chip" data-f="expired">Expired</button>
+        <button class="chip" data-f="unpaid">Unpaid</button>
       </div>
       <input class="search" id="search-customers" placeholder="Search name, service, WhatsApp…">
       <div id="customers-list"></div>
     </section>
 
-    <!-- MONEY -->
+    <!-- FINANCE (Money) -->
     <section id="view-money" class="view hidden">
-      <h2>Money</h2>
+      <h2>💰 Finance</h2>
       <div class="stats" id="money-stats"></div>
       <div class="row"><h3>Sales</h3><button class="add-btn" data-add="sale">+ Add Sale</button></div>
       <div id="sales-list"></div>
-      <div class="row"><h3>Spends</h3><button class="add-btn" data-add="spend">+ Add Spend</button></div>
+      <h3>🏦 Account-wise Profit</h3>
+      <div id="finance-accounts"></div>
+      <h3>⏳ Pending Payments</h3>
+      <div id="finance-pending"></div>
+      <h3>⚠ Missing Purchase Costs</h3>
+      <div id="finance-missing"></div>
+      <div class="row"><h3>🧾 Purchases &amp; Expenses</h3><button class="add-btn" data-add="spend">+ Add Expense</button></div>
       <div id="spends-list"></div>
       <h3>Profit by Product (this month)</h3>
       <div id="profit-list"></div>
@@ -125,9 +172,16 @@
       <h2>📊 Reports</h2>
       <div class="chips" id="report-period">
         <button class="chip" data-p="today">Today</button>
+        <button class="chip" data-p="yesterday">Yesterday</button>
         <button class="chip" data-p="week">This Week</button>
         <button class="chip on" data-p="month">This Month</button>
+        <button class="chip" data-p="lastmonth">Last Month</button>
+        <button class="chip" data-p="custom">Custom</button>
         <button class="chip" data-p="all">All Time</button>
+      </div>
+      <div id="report-custom-wrap" class="hidden two" style="margin-bottom:10px">
+        <div><label class="sub">From</label><input type="date" id="report-from"></div>
+        <div><label class="sub">To</label><input type="date" id="report-to"></div>
       </div>
       <div class="stats" id="report-stats"></div>
       <h3>🗓️ Daily Orders &amp; Sales</h3>
@@ -137,6 +191,8 @@
       <h3>📅 Monthly Profit &amp; Loss</h3>
       <div id="report-monthly"></div>
       <div class="tip">Auto monthly basis: each customer's amount is spread over their plan months (a 6-month sale counts 1/6 per month), and account costs spread over the account's validity.</div>
+      <h3>⏳ Outstanding Payments</h3>
+      <div id="report-outstanding"></div>
       <h3>👥 Customers by Product</h3>
       <input class="search" id="search-report" placeholder="Search customer by product, name or WhatsApp…">
       <div id="report-customers"></div>
@@ -145,6 +201,11 @@
     <!-- SETTINGS -->
     <section id="view-settings" class="view hidden">
       <div class="row"><h2>Settings</h2><button class="add-btn ghost" id="btn-back">← Back</button></div>
+      <div class="card">
+        <h3>🎨 Theme</h3>
+        <p>Dark theme is the default. Light theme is easier to read in bright light.</p>
+        <button class="wide-btn" id="btn-theme">☀️ Switch to Light Theme</button>
+      </div>
       <div class="card">
         <h3>🔐 PIN Lock</h3>
         <p>Your PIN locks this app on this phone.</p>
@@ -177,11 +238,10 @@
 
   <nav id="tabbar">
     <button data-tab="home" class="on"><span>🏠</span>Home</button>
-    <button data-tab="accounts"><span>🔑</span>Accounts</button>
-    <button data-tab="emails"><span>✉️</span>Emails</button>
+    <button data-tab="orders"><span>🧾</span>Orders</button>
     <button data-tab="customers"><span>👥</span>Customers</button>
-    <button data-tab="money"><span>💰</span>Money</button>
-    <button data-tab="reports"><span>📊</span>Reports</button>
+    <button data-tab="accounts"><span>🔑</span>Accounts</button>
+    <button data-tab="money"><span>💰</span>Finance</button>
   </nav>
 </div>
 
