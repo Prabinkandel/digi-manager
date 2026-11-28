@@ -50,11 +50,13 @@ main{padding:4px 14px 20px;max-width:640px;margin:0 auto}
 .qbig{display:flex;align-items:baseline;gap:10px;margin-bottom:6px}
 .qcount{font-size:40px;font-weight:900;line-height:1}
 .qlabel{font-size:15px;font-weight:700}
-.qrow{padding:10px 0 4px;border-top:1px solid var(--line);margin-top:10px}
-.qtop{display:flex;justify-content:space-between;align-items:center;gap:8px}
-.qlogin{font-weight:700;font-size:14px;word-break:break-all}
-.qbar{display:flex;gap:5px;margin:8px 0 6px}
-.qseg{flex:1;height:12px;border-radius:6px;background:var(--card2);border:1px solid var(--line)}
+.slot-group{margin-top:12px}
+.slot-group-head{font-size:13px;font-weight:800;padding-bottom:2px}
+.qrow{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--line)}
+.qlogin{flex:1;min-width:0;font-weight:700;font-size:13px;word-break:break-all}
+.qbar{display:flex;gap:3px;width:76px;flex:none}
+.qleft{flex:none;font-size:13px;white-space:nowrap}
+.qseg{flex:1;height:8px;border-radius:4px;background:var(--card2);border:1px solid var(--line)}
 .qseg.used{background:var(--red);border-color:var(--red)}
 .qseg.free{background:transparent;border:1.5px dashed var(--green)}
 .empty{background:var(--card);border:1px dashed var(--line);border-radius:14px;padding:22px;text-align:center;color:var(--mut);font-size:14px;margin-bottom:10px}
@@ -210,3 +212,23 @@ main{padding:14px 14px 96px}
 .pstat.exp{border-color:#4b5563;color:var(--mut)}
 .prod-plans{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .plan-chip{font-size:12px;font-weight:600;border-radius:8px;padding:4px 8px;background:var(--card2);border:1px solid var(--line);color:var(--txt)}
+
+/* ===== Phase 1 preview: Home layout ===== */
+button.statbtn{font-family:inherit;text-align:center;width:100%}
+.statbtn.on{border-color:var(--red);outline:2px solid var(--red)}
+/* main account alerts: indigo scheme, deliberately distinct from customer expiry colours */
+.card.macct{border-left:5px solid #6366f1;background:linear-gradient(90deg,rgba(99,102,241,.14),transparent 55%)}
+.card.macct .sub{color:#a5b4fc;font-weight:700;letter-spacing:.4px}
+:root[data-theme="light"] .card.macct .sub{color:#4338ca}
+.slot-totals{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:4px}
+.slot-totals span{background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:6px 11px;font-size:13px}
+.slot-totals b{color:var(--green)}
+.warn-card{padding:6px 14px}
+.warn-row{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;text-align:left;font-size:14.5px;font-weight:600;padding:13px 0;border-bottom:1px solid var(--line);min-height:48px}
+.warn-row:last-child{border-bottom:none}
+.warn-go{color:var(--red);font-weight:800;flex:none}
+.oneline{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+.oneline:last-child{border-bottom:none}
+.ol-main{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ol-side{flex:none;color:var(--mut)}
+.ol-side b{color:var(--txt)}

@@ -164,7 +164,16 @@ function allocatedCost(c) {
   if (!c || !c.accountId) return null;
   var a = acctById(c.accountId); if (!a || accountCostMissing(a)) return null;
   var divisor = parseInt(a.slots, 10) || accountCustomers(a.id).length || 1;
-  return (parseFloat(a.cost) || 0) / divisor;
+  var profileCost = (parseFloat(a.cost) || 0) / divisor;
+  /* Owner rule (2026-11-28): ONE profile carries ONE cost, however many people
+     share it. The profile cost is split between the customers sharing that
+     profile, so their combined profit = (sale 1 + sale 2) − one profile cost —
+     the cost is never counted once per person. A customer with no profile
+     recorded keeps the full profile cost, exactly as before. */
+  var key = (c.profile || '').trim().toLowerCase();
+  if (!key) return profileCost;
+  var sharers = accountCustomers(a.id).filter(function (x) { return (x.profile || '').trim().toLowerCase() === key; }).length || 1;
+  return profileCost / sharers;
 }
 function customerProfit(c) { var ac = allocatedCost(c); if (ac === null) return null; return (parseFloat(c.amount) || 0) - ac; }
 function anyMissingCost() { return DB.accounts.some(function (a) { return accountCostMissing(a) && accountCustomers(a.id).length > 0; }); }
@@ -276,7 +285,7 @@ $('pin-pad').addEventListener('click', function (e) {
 var currentTab = 'home';
 function show(tab) {
   currentTab = tab;
-  ['home', 'orders', 'accounts', 'emails', 'customers', 'money', 'reports', 'renewals', 'settings', 'products'].forEach(function (v) {
+  ['home', 'orders', 'accounts', 'emails', 'customers', 'money', 'others', 'reports', 'renewals', 'settings', 'products'].forEach(function (v) {
     $('view-' + v).classList.toggle('hidden', v !== tab);
   });
   var btns = $('tabbar').querySelectorAll('button');
@@ -291,88 +300,185 @@ $('btn-settings').addEventListener('click', function () { show('settings'); });
 $('btn-back').addEventListener('click', function () { show('home'); });
 document.addEventListener('click', function (e) { var g = e.target.closest('[data-goto]'); if (g) show(g.getAttribute('data-goto')); });
 
-/* ---------- rendering: home ---------- */
-function renderHome() {
-  var items = [];
+/* ---------- rendering: home (Phase 1 layout) ----------
+   Spec order, top to bottom: Today · This Month · Customers Needing Action ·
+   Main Account Alerts · Free Slots (one block) · Warnings (one card) · Recent Orders ·
+   Expired Subscriptions (very last, only when someone expired > 3 days ago).
+   All numbers come from the same helpers the other screens use (businessTotals,
+   pendingPayments, profilesOf, accountCostMissing, custOutstanding) — one source of truth. */
+var homeActionFilter = 'all';
+function statHtml(x) { return '<div class="stat"><div class="num ' + x.c + '">' + x.n + '</div><div class="lbl">' + x.l + '</div></div>'; }
+function actionBuckets() {
+  /* Non-overlapping buckets: each customer lands in exactly one. */
+  var b = { expired: [], today: [], d13: [], d47: [] };
   DB.customers.forEach(function (c) {
     if (c.cancelled) return;
-    var dl = daysLeft(c.end);
-    if (dl !== null && dl <= 7) items.push({ kind: 'Customer', name: c.name, svc: c.service, end: c.end, dl: dl, wa: c.whatsapp, plan: c.plan, cid: c.id });
+    var d = daysLeft(c.end);
+    if (d === null) return;
+    if (d < 0) b.expired.push(c);
+    else if (d === 0) b.today.push(c);
+    else if (d <= 3) b.d13.push(c);
+    else if (d <= 7) b.d47.push(c);
   });
-  DB.accounts.forEach(function (a) {
-    var dl = daysLeft(a.expiry);
-    if (dl !== null && dl <= 7) items.push({ kind: 'MAIN ACCOUNT', name: a.service, svc: a.login, end: a.expiry, dl: dl, wa: '', plan: '' });
-  });
-  items.sort(function (x, y) { return x.dl - y.dl; });
-  if (!items.length) {
-    $('expiring-list').innerHTML = '<div class="empty">✅ Nothing expiring in the next 7 days</div>';
-  } else {
-    $('expiring-list').innerHTML = items.map(function (it) {
-      var acts = '';
-      if (it.kind === 'Customer') {
-        var inner = '';
-        if (it.wa) {
-          var msg = encodeURIComponent('Namaste ' + it.name + ', your ' + it.svc + (it.plan ? ' (' + it.plan + ')' : '') + ' from Digi Nepal expires on ' + fmtDate(it.end) + '. Please renew in time so your service does not stop. Thank you! — Digi Nepal');
-          inner += '<a class="mini-btn wa" style="text-decoration:none;color:#fff" href="https://wa.me/' + waNum(it.wa) + '?text=' + msg + '" target="_blank" rel="noopener">💬 WhatsApp Renewal</a>';
-        }
-        inner += '<button class="mini-btn ext" data-extend="' + it.cid + '">⏳ Extend</button>';
-        if (it.dl < 0) inner += '<button class="mini-btn canc" data-cancel="' + it.cid + '">🚫 Cancel</button>';
-        acts = '<div class="actions">' + inner + '</div>';
-      }
-      return '<div class="card ' + leftClass(it.dl) + '"><div class="top"><div><div class="svc">' + esc(it.name) + '</div><div class="sub">' + it.kind + ' · ' + esc(it.svc) + '</div></div>' + badge(it.dl) + '</div><div class="meta">' + (it.kind === 'MAIN ACCOUNT' ? 'MAIN ACCOUNT EXPIRY: ' : 'Ends: ') + '<b>' + fmtDate(it.end) + '</b></div>' + acts + '</div>';
-    }).join('');
+  return b;
+}
+function isSunkExpired(c) {
+  /* Owner rule (2026-11-28): a subscription expired MORE than 3 days ago sinks
+     out of the Needing Action list and the main Customers list into the bottom
+     "Expired Subscriptions" section. Expired 3 days or less stays where it is.
+     Display placement only — the record itself is never changed. */
+  if (c.cancelled) return false;
+  var d = daysLeft(c.end);
+  return d !== null && d < -3;
+}
+function renderHome() {
+  /* Today: Orders, Revenue, Profit */
+  var tO = DB.orders.filter(function (o) { return inToday(o.date); }).length;
+  var tT = businessTotals(function (s) { return inToday(s.date); });
+  $('dash-today').innerHTML = [
+    { n: String(tO), l: "Today's Orders", c: '' },
+    { n: num(tT.revenue), l: "Today's Revenue", c: 'green' },
+    { n: num(tT.profit), l: "Today's Profit", c: tT.profit >= 0 ? 'green' : 'red' }
+  ].map(statHtml).join('');
+  /* This Month: Revenue, Expenses, Net Profit, Pending Payments (+ one estimated line) */
+  var mT = businessTotals(function (s) { return inMonth(s.date); });
+  $('dash-month').innerHTML = [
+    { n: num(mT.revenue), l: 'Monthly Revenue', c: 'green' },
+    { n: num(mT.expenses), l: 'Monthly Expenses', c: 'red' },
+    { n: num(mT.profit), l: 'Monthly Net Profit', c: mT.profit >= 0 ? 'green' : 'red' },
+    { n: num(pendingPaymentsTotal()), l: 'Pending Payments', c: 'yellow' }
+  ].map(statHtml).join('') + (anyMissingCost() ? '<div class="tip" style="grid-column:1/-1;margin-top:0">Profit is estimated</div>' : '');
+  renderHomeAction();
+  renderHomeMainAlerts();
+  renderHomeSlots();
+  renderHomeWarnings();
+  renderHomeRecent();
+  renderHomeExpired();
+}
+function renderHomeAction() {
+  var b = actionBuckets();
+  var defs = [
+    { k: 'expired', l: 'Expired', c: 'red', list: b.expired },
+    { k: 'today', l: 'Expiring Today', c: 'red', list: b.today },
+    { k: 'd13', l: '1–3 Days', c: 'yellow', list: b.d13 },
+    { k: 'd47', l: '4–7 Days', c: 'yellow', list: b.d47 }
+  ];
+  $('dash-action-counts').innerHTML = defs.map(function (d) {
+    return '<button type="button" class="stat statbtn' + (homeActionFilter === d.k ? ' on' : '') + '" data-hfilter="' + d.k + '"><div class="num ' + d.c + '">' + d.list.length + '</div><div class="lbl">' + d.l + '</div></button>';
+  }).join('');
+  var pool = defs.reduce(function (acc, d) { return acc.concat(d.list); }, []);
+  if (homeActionFilter !== 'all') {
+    var f = null;
+    defs.forEach(function (d) { if (d.k === homeActionFilter) f = d; });
+    pool = f ? f.list : pool;
   }
-  renderNetflixQuota();
-  renderPrimeQuota();
-  renderDashboard();
+  /* Sunk customers (expired > 3 days) never appear in this list — they live in
+     the bottom Expired Subscriptions section. The count chips above are NOT
+     filtered: Expired still counts every expired customer. */
+  pool = pool.filter(function (c) { return !isSunkExpired(c); });
+  pool = pool.slice().sort(function (x, y) { return daysLeft(x.end) - daysLeft(y.end); });
+  if (!pool.length) {
+    $('dash-action-list').innerHTML = '<div class="empty">✅ No customers need action' + (homeActionFilter !== 'all' ? ' in this group — tap the count again to reset' : '') + '</div>';
+    return;
+  }
+  /* The 5 soonest customers — customers only, never main accounts. */
+  $('dash-action-list').innerHTML = pool.slice(0, 5).map(function (c) {
+    var dl = daysLeft(c.end);
+    var inner = '';
+    if (c.whatsapp) {
+      var msg = encodeURIComponent('Namaste ' + c.name + ', your ' + c.service + (c.plan ? ' (' + c.plan + ')' : '') + ' from Digi Nepal expires on ' + fmtDate(c.end) + '. Please renew in time so your service does not stop. Thank you! — Digi Nepal');
+      inner += '<a class="mini-btn wa" style="text-decoration:none;color:#fff" href="https://wa.me/' + waNum(c.whatsapp) + '?text=' + msg + '" target="_blank" rel="noopener">💬 WhatsApp</a>';
+    }
+    inner += '<button class="mini-btn ext" data-extend="' + c.id + '">⏳ Extend</button>';
+    if (dl < 0) inner += '<button class="mini-btn canc" data-cancel="' + c.id + '">🚫 Cancel</button>';
+    return '<div class="card ' + leftClass(dl) + '"><div class="top"><div><div class="svc">' + esc(c.name) + '</div><div class="sub">' + esc(c.service) + (c.plan ? ' · ' + esc(c.plan) : '') + '</div></div>' + badge(dl) + '</div><div class="meta">Expiry: <b>' + fmtDate(c.end) + '</b></div><div class="actions">' + inner + '</div></div>';
+  }).join('') + '<button type="button" class="wide-btn" data-goto="renewals" style="margin:0 0 10px">See all in Renewal Center ›</button>';
 }
-function renderNetflixQuota() {
-  var el = $('netflix-quota'); if (!el) return;
-  var nfs = DB.accounts.filter(function (a) { return (a.service || '').toLowerCase().indexOf('netflix') >= 0; });
-  if (!nfs.length) { el.innerHTML = '<div class="empty">No Netflix accounts yet.</div>'; return; }
-  var totFree = 0;
-  var rows = nfs.map(function (a) {
+function renderHomeMainAlerts() {
+  /* Only accounts expiring within 7 days or already expired. Distinct scheme (.macct). */
+  var alerts = DB.accounts.filter(function (a) { var d = daysLeft(a.expiry); return d !== null && d <= 7; })
+    .sort(function (x, y) { return daysLeft(x.expiry) - daysLeft(y.expiry); });
+  $('dash-acct-alerts').innerHTML = alerts.length ? alerts.map(function (a) {
+    var d = daysLeft(a.expiry);
+    var n = assignedCount(a.id);
+    return '<div class="card macct"><div class="top"><div><div class="svc">🔑 ' + esc(a.login) + '</div><div class="sub">MAIN ACCOUNT · ' + esc(a.service) + '</div></div>' + badge(d) + '</div><div class="meta">Main expiry: <b>' + fmtDate(a.expiry) + '</b> · <b>' + n + '</b> customer' + (n === 1 ? '' : 's') + ' on this account</div></div>';
+  }).join('') : '<div class="empty">✅ No main account expiring in the next 7 days</div>';
+}
+function renderHomeSlots() {
+  /* One block: service totals first (unchanged), then compact one-line account
+     rows GROUPED BY SERVICE under a heading per service ("Netflix · 5 free"),
+     so at a glance it is clear which accounts are Netflix's and which are
+     Spotify's. No profile names here — they live on the account detail page. */
+  var el = $('dash-slots'); if (!el) return;
+  var tot = '<div class="slot-totals"><span>🎬 Netflix: <b>' + freeProfiles('netflix') + ' free</b></span><span>📺 Prime: <b>' + freeProfiles('prime') + ' free</b></span><span>🎵 Spotify: <b>' + freeProfiles('spotify') + ' free</b></span></div>';
+  var slotted = DB.accounts.filter(function (a) { return (parseInt(a.slots, 10) || 0) > 0; });
+  function slotRow(a) {
     var total = parseInt(a.slots, 10) || 0;
-    var profs = profilesOf(a.id);
-    var used = profs.length;
+    var used = profilesOf(a.id).length;
     var free = Math.max(0, total - used);
-    totFree += free;
     var segs = '';
     for (var i = 0; i < total; i++) segs += '<span class="qseg ' + (i < used ? 'used' : 'free') + '"></span>';
     for (var j = total; j < used; j++) segs += '<span class="qseg used"></span>';
-    return '<div class="qrow"><div class="qtop"><span class="qlogin">' + esc(a.login) + '</span><span>' + (free > 0 ? '<b style="color:var(--green)">' + free + ' left</b>' : '<b style="color:var(--red)">FULL</b>') + '</span></div>' +
-      '<div class="qbar">' + segs + '</div>' +
-      '<div class="sub">' + used + ' of ' + total + ' profiles used' + (profs.length ? ' · ' + profs.map(function (p) { return esc(p); }).join(', ') : '') + '</div></div>';
+    return '<div class="qrow"><span class="qlogin">' + esc(a.login) + '</span><span class="qbar">' + segs + '</span><span class="qleft">' + (free > 0 ? '<b style="color:var(--green)">' + free + ' left</b>' : '<b style="color:var(--red)">FULL</b>') + '</span></div>';
+  }
+  function slotGroup(icon, label, list) {
+    var free = list.reduce(function (t, a) { return t + Math.max(0, (parseInt(a.slots, 10) || 0) - profilesOf(a.id).length); }, 0);
+    return '<div class="slot-group"><div class="slot-group-head">' + icon + ' ' + label + ' · ' + free + ' free</div>' + list.map(slotRow).join('') + '</div>';
+  }
+  var groups = [
+    { key: 'netflix', icon: '🎬', label: 'Netflix' },
+    { key: 'prime', icon: '📺', label: 'Prime Video' },
+    { key: 'spotify', icon: '🎵', label: 'Spotify' }
+  ];
+  var grouped = {};
+  var body = groups.map(function (g) {
+    var list = slotted.filter(function (a) { return (a.service || '').toLowerCase().indexOf(g.key) >= 0; });
+    if (!list.length) return '';
+    list.forEach(function (a) { grouped[a.id] = 1; });
+    return slotGroup(g.icon, g.label, list);
   }).join('');
-  var head = totFree > 0
-    ? '<div class="qbig"><span class="qcount">' + totFree + '</span><span class="qlabel">Netflix profile' + (totFree === 1 ? '' : 's') + ' remaining</span></div>'
-    : '<div class="qbig"><span class="qcount" style="color:var(--red)">0</span><span class="qlabel">remaining — all Netflix profiles full</span></div>';
-  el.innerHTML = '<div class="card quota">' + head + rows + '</div>';
+  var rest = slotted.filter(function (a) { return !grouped[a.id]; });
+  if (rest.length) body += slotGroup('📦', 'Other', rest);
+  el.innerHTML = '<div class="card quota">' + tot + (body || '<div class="empty">No accounts yet.</div>') + '</div>';
 }
-function renderPrimeQuota() {
-  var el = $('prime-quota'); if (!el) return;
-  var headEl = $('prime-quota-head');
-  var pvs = DB.accounts.filter(function (a) { return (a.service || '').toLowerCase().indexOf('prime') >= 0; });
-  if (!pvs.length) { el.innerHTML = ''; if (headEl) headEl.classList.add('hidden'); return; }
-  if (headEl) headEl.classList.remove('hidden');
-  var totFree = 0;
-  var rows = pvs.map(function (a) {
-    var total = parseInt(a.slots, 10) || 0;
-    var profs = profilesOf(a.id);
-    var used = profs.length;
-    var free = Math.max(0, total - used);
-    totFree += free;
-    var segs = '';
-    for (var i = 0; i < total; i++) segs += '<span class="qseg ' + (i < used ? 'used' : 'free') + '"></span>';
-    for (var j = total; j < used; j++) segs += '<span class="qseg used"></span>';
-    return '<div class="qrow"><div class="qtop"><span class="qlogin">' + esc(a.login) + '</span><span>' + (free > 0 ? '<b style="color:var(--green)">' + free + ' left</b>' : '<b style="color:var(--red)">FULL</b>') + '</span></div>' +
-      '<div class="qbar">' + segs + '</div>' +
-      '<div class="sub">' + used + ' of ' + total + ' profiles used' + (profs.length ? ' · ' + profs.map(function (p) { return esc(p); }).join(', ') : '') + '</div></div>';
+function renderHomeWarnings() {
+  /* One card: missing-cost accounts + customers with unpaid balance. Each row opens its list. */
+  var el = $('dash-warnings'); if (!el) return;
+  var miss = DB.accounts.filter(accountCostMissing);
+  var unpaid = DB.customers.filter(function (c) { return !c.cancelled && custOutstanding(c) > 0; });
+  var unpaidTot = unpaid.reduce(function (t, c) { return t + custOutstanding(c); }, 0);
+  var rows = '';
+  if (miss.length) rows += '<button type="button" class="warn-row" data-goto="money"><span>💰 Cost missing in ' + miss.length + ' account' + (miss.length === 1 ? '' : 's') + '</span><span class="warn-go">Finance ›</span></button>';
+  if (unpaid.length) rows += '<button type="button" class="warn-row" data-hunpaid="1"><span>⏳ ' + unpaid.length + ' customer' + (unpaid.length === 1 ? '' : 's') + ' with unpaid balance · ' + num(unpaidTot) + ' due</span><span class="warn-go">View ›</span></button>';
+  el.innerHTML = rows ? '<div class="card warn-card">' + rows + '</div>' : '<div class="empty">✅ No warnings — all account costs recorded, no unpaid customers</div>';
+}
+function renderHomeRecent() {
+  /* Last 5 orders, one line each (falls back to latest sales when no orders exist yet). */
+  var recent = DB.orders.slice().sort(function (a, b) { return String(b.createdAt || b.date || '').localeCompare(String(a.createdAt || a.date || '')); }).slice(0, 5);
+  if (!recent.length) recent = DB.sales.slice().sort(function (a, b) { return (b.date || '').localeCompare(a.date || ''); }).slice(0, 5).map(function (s) { return { ref: '', customerName: s.customer, product: s.product, plan: s.plan, amount: s.amount, date: s.date, status: 'Completed' }; });
+  $('dash-recent').innerHTML = recent.length ? '<div class="card">' + recent.map(function (o) {
+    return '<div class="oneline"><span class="ol-main">' + (o.ref ? '<b>' + esc(o.ref) + '</b> · ' : '') + esc(o.customerName || '—') + ' — ' + esc(o.product || '') + (o.plan ? ' (' + esc(o.plan) + ')' : '') + '</span><span class="ol-side">' + fmtDate(o.date) + ' · <b>' + num(o.amount) + '</b> · ' + esc(o.status || '') + '</span></div>';
+  }).join('') + '</div>' : '<div class="empty">No orders yet.</div>';
+}
+function renderHomeExpired() {
+  /* LAST Home section (owner rule 2026-11-28): subscriptions expired more than
+     3 days ago sit here at the very bottom in their own section, out of the
+     way of the action list. Hidden entirely when there are none. Most recently
+     expired first. Rows mirror the Needing Action rows. */
+  var el = $('dash-expired'); if (!el) return;
+  var sunk = DB.customers.filter(isSunkExpired)
+    .sort(function (x, y) { return daysLeft(y.end) - daysLeft(x.end); });
+  if (!sunk.length) { el.innerHTML = ''; return; }
+  el.innerHTML = '<h2>⚫ Expired Subscriptions</h2>' + sunk.map(function (c) {
+    var dl = daysLeft(c.end);
+    var inner = '';
+    if (c.whatsapp) {
+      var msg = encodeURIComponent('Namaste ' + c.name + ', your ' + c.service + (c.plan ? ' (' + c.plan + ')' : '') + ' from Digi Nepal expired on ' + fmtDate(c.end) + '. Please renew in time so your service does not stop. Thank you! — Digi Nepal');
+      inner += '<a class="mini-btn wa" style="text-decoration:none;color:#fff" href="https://wa.me/' + waNum(c.whatsapp) + '?text=' + msg + '" target="_blank" rel="noopener">💬 WhatsApp</a>';
+    }
+    inner += '<button class="mini-btn ext" data-extend="' + c.id + '">⏳ Extend</button>';
+    return '<div class="card ' + leftClass(dl) + '"><div class="top"><div><div class="svc">' + esc(c.name) + '</div><div class="sub">' + esc(c.service) + (c.plan ? ' · ' + esc(c.plan) : '') + '</div></div><span class="badge exp">Expired ' + Math.abs(dl) + 'd ago</span></div><div class="meta">Expiry: <b>' + fmtDate(c.end) + '</b></div><div class="actions">' + inner + '</div></div>';
   }).join('');
-  var head = totFree > 0
-    ? '<div class="qbig"><span class="qcount">' + totFree + '</span><span class="qlabel">Prime profile' + (totFree === 1 ? '' : 's') + ' remaining</span></div>'
-    : '<div class="qbig"><span class="qcount" style="color:var(--red)">0</span><span class="qlabel">remaining — all Prime profiles full</span></div>';
-  el.innerHTML = '<div class="card quota">' + head + rows + '</div>';
 }
 function waNum(raw) {
   var d = String(raw || '').replace(/\D/g, '');
@@ -559,8 +665,20 @@ function renderCustomers() {
     if (custFilter === 'unpaid') return !c.cancelled && custOutstanding(c) > 0;
     return true;
   });
-  if (!list.length) { $('customers-list').innerHTML = '<div class="empty">' + (DB.customers.length ? 'No match found.' : 'No customers yet.<br>Tap + Add when you sell a subscription.') + '</div>'; return; }
-  $('customers-list').innerHTML = list.map(function (c) {
+  var expEl0 = $('customers-expired');
+  if (!list.length) { $('customers-list').innerHTML = '<div class="empty">' + (DB.customers.length ? 'No match found.' : 'No customers yet.<br>Tap + Add when you sell a subscription.') + '</div>'; if (expEl0) expEl0.innerHTML = ''; return; }
+  /* Owner rule (2026-11-28): customers expired MORE than 3 days ago sink to
+     a separate 'Expired Subscriptions' section at the very bottom of this
+     page — never mixed into the main list. The split runs AFTER search +
+     filter, so the Expired filter still shows them (in the bottom section)
+     and every other filter behaves exactly as before. */
+  var sunk = list.filter(isSunkExpired);
+  var main = list.filter(function (c) { return !isSunkExpired(c); });
+  $('customers-list').innerHTML = main.length ? main.map(customerCardHtml).join('') : (sunk.length ? '<div class="empty">No customers here — see Expired Subscriptions below.</div>' : '<div class="empty">No match found.</div>');
+  var expEl = $('customers-expired');
+  if (expEl) expEl.innerHTML = sunk.length ? '<h2 style="margin-top:16px">⚫ Expired Subscriptions</h2>' + sunk.map(customerCardHtml).join('') : '';
+}
+function customerCardHtml(c) {
     var dl = daysLeft(c.end);
     var acct = DB.accounts.find(function (a) { return a.id === c.accountId; });
     var acctTxt = acct ? accountLabel(acct) : (c.profile || '');
@@ -594,6 +712,53 @@ function renderCustomers() {
       (profC === null ? 'Profit: <b style="color:var(--yellow)">estimated — cost missing</b>' : 'Profit: <b>' + num(Math.round(profC)) + '</b> (allocated cost)') + '</div>' +
       '<div class="dhint">👁 Tap card for full history ›</div>' +
       '<div class="actions">' + waBtn + '<button class="mini-btn ext" data-extend="' + c.id + '">⏳ Extend</button>' + cancBtn + '<button class="mini-btn" data-edit="customer:' + c.id + '">✏️ Edit</button><button class="mini-btn del" data-del="customer:' + c.id + '">Delete</button></div></div>';
+}
+
+/* ---------- rendering: other subscriptions ----------
+   Owner rule (2026-11-28): subscriptions NOT attached to a shared account
+   slot (no accountId) get their own tab, grouped by product (service).
+   Expiry urgency ranks everything: the group whose soonest expiry is
+   nearest sits at the top, and inside a group the soonest expiry comes
+   first (most overdue first). Rows mirror the Customers cards — tapping a
+   row opens the same customer detail (document-level data-cust handler). */
+function renderOthers() {
+  var el = $('others-list'); if (!el) return;
+  var list = DB.customers.filter(function (c) { return !c.accountId && !c.cancelled; });
+  if (!list.length) { el.innerHTML = '<div class="empty">No other subscriptions yet.</div>'; return; }
+  var groups = {};
+  list.forEach(function (c) { var k = c.service || 'Other'; (groups[k] = groups[k] || []).push(c); });
+  function soonestDl(cs) {
+    var m = null;
+    cs.forEach(function (c) { var d = daysLeft(c.end); if (d !== null && (m === null || d < m)) m = d; });
+    return m;
+  }
+  function byExpiry(x, y) {
+    var da = daysLeft(x.end), db = daysLeft(y.end);
+    return (da === null ? 9999 : da) - (db === null ? 9999 : db);
+  }
+  var keys = Object.keys(groups).sort(function (a, b) {
+    var da = soonestDl(groups[a]), db = soonestDl(groups[b]);
+    return (da === null ? 9999 : da) - (db === null ? 9999 : db);
+  });
+  el.innerHTML = keys.map(function (k) {
+    var cs = groups[k].slice().sort(byExpiry);
+    var sd = soonestDl(cs);
+    var soonestCust = sd === null ? null : cs.filter(function (c) { return daysLeft(c.end) === sd; })[0];
+    var head = '<div class="slot-group-head" style="margin:14px 0 6px">' + esc(k) + ' · ' + cs.length + ' customer' + (cs.length === 1 ? '' : 's') + (soonestCust ? ' · next expiry ' + fmtDate(soonestCust.end) : '') + '</div>';
+    return head + cs.map(function (c) {
+      var dl = daysLeft(c.end);
+      var waBtn = '';
+      if (c.whatsapp) {
+        var msg = encodeURIComponent('Namaste ' + c.name + ', your ' + c.service + (c.plan ? ' (' + c.plan + ')' : '') + ' from Digi Nepal expires on ' + fmtDate(c.end) + '. Please renew in time so your service does not stop. Thank you! — Digi Nepal');
+        waBtn = '<a class="mini-btn wa" style="text-decoration:none;color:#fff" href="https://wa.me/' + waNum(c.whatsapp) + '?text=' + msg + '" target="_blank" rel="noopener">💬 WhatsApp</a>';
+      }
+      return '<div class="card clickable ' + leftClass(dl) + '" data-cust="' + c.id + '"><div class="top"><div><div class="svc">' + esc(c.name) + '</div><div class="sub">' + esc(c.service) + (c.plan ? ' · ' + esc(c.plan) : '') + '</div></div>' + badge(dl) + '</div>' +
+        '<div class="meta">Bought: <b>' + fmtDate(c.start) + '</b> · Expiry: <b>' + fmtDate(c.end) + '</b><br>' +
+        (c.whatsapp ? 'WhatsApp: <b>' + esc(c.whatsapp) + '</b><br>' : '') +
+        'Price: <b>' + num(c.amount) + '</b>' + (c.payment ? ' · ' + esc(c.payment) : '') + '</div>' +
+        '<div class="dhint">👁 Tap card for full history ›</div>' +
+        '<div class="actions">' + waBtn + '<button class="mini-btn ext" data-extend="' + c.id + '">⏳ Extend</button></div></div>';
+    }).join('');
   }).join('');
 }
 
@@ -768,46 +933,10 @@ function renderMoney() {
 }
 
 
-/* ================= v15: HOME DASHBOARD ================= */
+/* ================= free-slot totals (used by Phase 1 Home) ================= */
 function freeProfiles(match) {
   return DB.accounts.filter(function (a) { return (a.service || '').toLowerCase().indexOf(match) >= 0; }).reduce(function (t, a) { return t + Math.max(0, (parseInt(a.slots, 10) || 0) - profilesOf(a.id).length); }, 0);
 }
-function renderDashboard() {
-  var fin = $('dash-finance'); if (!fin) return;
-  var tO = DB.orders.filter(function (o) { return inToday(o.date); }).length;
-  var tT = businessTotals(function (s) { return inToday(s.date); });
-  var mT = businessTotals(function (s) { return inMonth(s.date); });
-  var fc = [
-    { n: String(tO), l: "Today's Orders", c: '' },
-    { n: num(tT.revenue), l: "Today's Revenue", c: 'green' },
-    { n: num(tT.profit) + (tT.estimated ? '*' : ''), l: "Today's Profit" + (tT.estimated ? ' (est.)' : ''), c: tT.profit >= 0 ? 'green' : 'red' },
-    { n: num(mT.revenue), l: 'Monthly Revenue', c: 'green' },
-    { n: num(mT.expenses), l: 'Monthly Expenses', c: 'red' },
-    { n: num(mT.profit) + (mT.estimated ? '*' : ''), l: 'Monthly Net Profit' + (mT.estimated ? ' (est.)' : ''), c: mT.profit >= 0 ? 'green' : 'red' },
-    { n: num(pendingPaymentsTotal()), l: 'Pending Payments', c: 'yellow' }
-  ];
-  fin.innerHTML = fc.map(function (x) { return '<div class="stat"><div class="num ' + x.c + '">' + x.n + '</div><div class="lbl">' + x.l + '</div></div>'; }).join('') + (anyMissingCost() ? '<div class="tip" style="grid-column:1/-1;margin-top:0">* Some accounts have no purchase cost recorded, so profit is ESTIMATED, not confirmed. Add costs in Accounts to make profit exact.</div>' : '');
-  function cnt(fn) { return DB.customers.filter(function (c) { if (c.cancelled) return false; var d = daysLeft(c.end); return d !== null && fn(d); }).length; }
-  var sc = [
-    { n: String(cnt(function (d) { return d >= 0; })), l: 'Active Customers', c: 'green' },
-    { n: String(cnt(function (d) { return d === 0; })), l: 'Expiring Today', c: 'red' },
-    { n: String(cnt(function (d) { return d >= 0 && d <= 3; })), l: 'Expiring ≤ 3 Days', c: 'yellow' },
-    { n: String(cnt(function (d) { return d >= 0 && d <= 7; })), l: 'Expiring ≤ 7 Days', c: 'yellow' },
-    { n: String(cnt(function (d) { return d < 0; })), l: 'Expired', c: 'red' },
-    { n: String(freeProfiles('netflix')), l: 'Free Netflix Profiles', c: 'green' },
-    { n: String(freeProfiles('prime')), l: 'Free Prime Profiles', c: 'green' }
-  ];
-  $('dash-subs').innerHTML = sc.map(function (x) { return '<div class="stat"><div class="num ' + x.c + '">' + x.n + '</div><div class="lbl">' + x.l + '</div></div>'; }).join('');
-  var recent = DB.orders.slice().sort(function (a, b) { return String(b.createdAt || b.date || '').localeCompare(String(a.createdAt || a.date || '')); }).slice(0, 5);
-  if (!recent.length) recent = DB.sales.slice().sort(function (a, b) { return (b.date || '').localeCompare(a.date || ''); }).slice(0, 5).map(function (s) { return { ref: '', customerName: s.customer, product: s.product, plan: s.plan, amount: s.amount, date: s.date, status: 'Completed' }; });
-  $('dash-recent').innerHTML = recent.length ? recent.map(function (o) { return '<div class="card"><div class="money-row"><div><div class="svc">' + esc(o.customerName || '—') + '</div><div class="sub">' + (o.ref ? esc(o.ref) + ' · ' : '') + esc(o.product || '') + (o.plan ? ' · ' + esc(o.plan) : '') + ' · ' + fmtDate(o.date) + ' · ' + esc(o.status || '') + '</div></div><div class="amt-in">' + num(o.amount) + '</div></div></div>'; }).join('') : '<div class="empty">No orders yet.</div>';
-  var alerts = DB.accounts.filter(function (a) { var d = daysLeft(a.expiry); return d !== null && d <= 14; }).sort(function (a, b) { return daysLeft(a.expiry) - daysLeft(b.expiry); });
-  var missA = DB.accounts.filter(accountCostMissing);
-  $('dash-acct-alerts').innerHTML = (alerts.length ? alerts.map(function (a) { var d = daysLeft(a.expiry); return '<div class="card ' + leftClass(d) + '"><div class="top"><div><div class="svc">🔑 ' + esc(a.service) + ' — ' + esc(a.login) + '</div><div class="sub">MAIN ACCOUNT expiry (not customer expiry)</div></div>' + badge(d) + '</div><div class="meta">Main account expires: <b>' + fmtDate(a.expiry) + '</b></div></div>'; }).join('') : '<div class="empty">✅ No main account expiring in the next 14 days</div>') +
-    (missA.length ? missA.map(function (a) { return '<div class="card left-red"><div class="svc">⚠ Missing purchase cost</div><div class="sub">' + esc(a.service) + ' — ' + esc(a.login) + ' has no recorded cost. Profit stays estimated until you add it.</div></div>'; }).join('') : '');
-  $('dash-avail').innerHTML = DB.accounts.length ? DB.accounts.map(function (a) { var ap = accountProfit(a); return '<div class="card"><div class="money-row"><div><div class="svc">' + esc(a.service) + ' — ' + esc(a.login) + '</div><div class="sub">' + ap.assigned + ' assigned · MAIN expiry ' + fmtDate(a.expiry) + '</div></div><div>' + (ap.free > 0 ? '<b style="color:var(--green)">' + ap.free + ' free</b>' : '<b style="color:var(--red)">FULL</b>') + '</div></div></div>'; }).join('') : '<div class="empty">No accounts yet.</div>';
-}
-
 /* ================= v15: ORDERS ================= */
 var orderFilter = 'today';
 function renderOrders() {
@@ -899,7 +1028,7 @@ function openCustomerDetail(id) {
   var cm = $('cd-copymsg'); if (cm) cm.addEventListener('click', function () { copyText(renewalMsg(c), 'Renewal message copied ✓'); });
 }
 
-function renderAll() { renderHome(); renderOrders(); renderAccounts(); renderEmails(); renderCustomers(); renderMoney(); renderReports(); renderRenewals(); renderProducts(); }
+function renderAll() { renderHome(); renderOrders(); renderAccounts(); renderEmails(); renderCustomers(); renderOthers(); renderMoney(); renderReports(); renderRenewals(); renderProducts(); }
 
 /* ---------- global click: reveal / edit / delete ---------- */
 document.addEventListener('click', function (e) {
@@ -927,6 +1056,14 @@ document.addEventListener('click', function (e) {
   if (ac && !e.target.closest('button')) { openAccountDetail(ac.getAttribute('data-acct')); return; }
   var pd = e.target.closest('[data-prod]');
   if (pd && !e.target.closest('button') && !e.target.closest('a')) { openProductDetail(pd.getAttribute('data-prod')); return; }
+  var hf = e.target.closest('[data-hfilter]');
+  if (hf) { var hk = hf.getAttribute('data-hfilter'); homeActionFilter = (homeActionFilter === hk) ? 'all' : hk; renderHome(); return; }
+  var hu = e.target.closest('[data-hunpaid]');
+  if (hu) {
+    custFilter = 'unpaid';
+    $('cust-filter').querySelectorAll('.chip').forEach(function (c) { c.classList.toggle('on', c.getAttribute('data-f') === 'unpaid'); });
+    renderCustomers(); show('customers'); return;
+  }
   var add = e.target.closest('[data-add]');
   if (add) { openSheet(add.getAttribute('data-add'), null); return; }
 });
