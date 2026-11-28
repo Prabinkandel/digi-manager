@@ -1,6 +1,6 @@
 'use strict';
 /* Digi Manager service worker — caches the app shell for offline use. */
-var CACHE = 'digi-manager-v21-phase1-preview';
+var CACHE = 'digi-manager-v22-phase1-preview';
 var ASSETS = [
   './',
   './index.html',

@@ -1099,7 +1099,8 @@ document.addEventListener('click', function (e) { var g = e.target.closest('[dat
 
 /* ---------- rendering: home (Phase 1 layout) ----------
    Spec order, top to bottom: Today · This Month · Customers Needing Action ·
-   Main Account Alerts · Free Slots (one block) · Warnings (one card) · Recent Orders.
+   Main Account Alerts · Free Slots (one block) · Warnings (one card) · Recent Orders ·
+   Expired Subscriptions (very last, only when someone expired > 3 days ago).
    All numbers come from the same helpers the other screens use (businessTotals,
    pendingPayments, profilesOf, accountCostMissing, custOutstanding) — one source of truth. */
 var homeActionFilter = 'all';
@@ -1117,6 +1118,15 @@ function actionBuckets() {
     else if (d <= 7) b.d47.push(c);
   });
   return b;
+}
+function isSunkExpired(c) {
+  /* Owner rule (2026-11-28): a subscription expired MORE than 3 days ago sinks
+     out of the Needing Action list and the main Customers list into the bottom
+     "Expired Subscriptions" section. Expired 3 days or less stays where it is.
+     Display placement only — the record itself is never changed. */
+  if (c.cancelled) return false;
+  var d = daysLeft(c.end);
+  return d !== null && d < -3;
 }
 function renderHome() {
   /* Today: Orders, Revenue, Profit */
@@ -1140,6 +1150,7 @@ function renderHome() {
   renderHomeSlots();
   renderHomeWarnings();
   renderHomeRecent();
+  renderHomeExpired();
 }
 function renderHomeAction() {
   var b = actionBuckets();
@@ -1158,6 +1169,10 @@ function renderHomeAction() {
     defs.forEach(function (d) { if (d.k === homeActionFilter) f = d; });
     pool = f ? f.list : pool;
   }
+  /* Sunk customers (expired > 3 days) never appear in this list — they live in
+     the bottom Expired Subscriptions section. The count chips above are NOT
+     filtered: Expired still counts every expired customer. */
+  pool = pool.filter(function (c) { return !isSunkExpired(c); });
   pool = pool.slice().sort(function (x, y) { return daysLeft(x.end) - daysLeft(y.end); });
   if (!pool.length) {
     $('dash-action-list').innerHTML = '<div class="empty">✅ No customers need action' + (homeActionFilter !== 'all' ? ' in this group — tap the count again to reset' : '') + '</div>';
@@ -1241,6 +1256,26 @@ function renderHomeRecent() {
   $('dash-recent').innerHTML = recent.length ? '<div class="card">' + recent.map(function (o) {
     return '<div class="oneline"><span class="ol-main">' + (o.ref ? '<b>' + esc(o.ref) + '</b> · ' : '') + esc(o.customerName || '—') + ' — ' + esc(o.product || '') + (o.plan ? ' (' + esc(o.plan) + ')' : '') + '</span><span class="ol-side">' + fmtDate(o.date) + ' · <b>' + num(o.amount) + '</b> · ' + esc(o.status || '') + '</span></div>';
   }).join('') + '</div>' : '<div class="empty">No orders yet.</div>';
+}
+function renderHomeExpired() {
+  /* LAST Home section (owner rule 2026-11-28): subscriptions expired more than
+     3 days ago sit here at the very bottom in their own section, out of the
+     way of the action list. Hidden entirely when there are none. Most recently
+     expired first. Rows mirror the Needing Action rows. */
+  var el = $('dash-expired'); if (!el) return;
+  var sunk = DB.customers.filter(isSunkExpired)
+    .sort(function (x, y) { return daysLeft(y.end) - daysLeft(x.end); });
+  if (!sunk.length) { el.innerHTML = ''; return; }
+  el.innerHTML = '<h2>⚫ Expired Subscriptions</h2>' + sunk.map(function (c) {
+    var dl = daysLeft(c.end);
+    var inner = '';
+    if (c.whatsapp) {
+      var msg = encodeURIComponent('Namaste ' + c.name + ', your ' + c.service + (c.plan ? ' (' + c.plan + ')' : '') + ' from Digi Nepal expired on ' + fmtDate(c.end) + '. Please renew in time so your service does not stop. Thank you! — Digi Nepal');
+      inner += '<a class="mini-btn wa" style="text-decoration:none;color:#fff" href="https://wa.me/' + waNum(c.whatsapp) + '?text=' + msg + '" target="_blank" rel="noopener">💬 WhatsApp</a>';
+    }
+    inner += '<button class="mini-btn ext" data-extend="' + c.id + '">⏳ Extend</button>';
+    return '<div class="card ' + leftClass(dl) + '"><div class="top"><div><div class="svc">' + esc(c.name) + '</div><div class="sub">' + esc(c.service) + (c.plan ? ' · ' + esc(c.plan) : '') + '</div></div><span class="badge exp">Expired ' + Math.abs(dl) + 'd ago</span></div><div class="meta">Expiry: <b>' + fmtDate(c.end) + '</b></div><div class="actions">' + inner + '</div></div>';
+  }).join('');
 }
 function waNum(raw) {
   var d = String(raw || '').replace(/\D/g, '');
@@ -1427,8 +1462,20 @@ function renderCustomers() {
     if (custFilter === 'unpaid') return !c.cancelled && custOutstanding(c) > 0;
     return true;
   });
-  if (!list.length) { $('customers-list').innerHTML = '<div class="empty">' + (DB.customers.length ? 'No match found.' : 'No customers yet.<br>Tap + Add when you sell a subscription.') + '</div>'; return; }
-  $('customers-list').innerHTML = list.map(function (c) {
+  var expEl0 = $('customers-expired');
+  if (!list.length) { $('customers-list').innerHTML = '<div class="empty">' + (DB.customers.length ? 'No match found.' : 'No customers yet.<br>Tap + Add when you sell a subscription.') + '</div>'; if (expEl0) expEl0.innerHTML = ''; return; }
+  /* Owner rule (2026-11-28): customers expired MORE than 3 days ago sink to
+     a separate 'Expired Subscriptions' section at the very bottom of this
+     page — never mixed into the main list. The split runs AFTER search +
+     filter, so the Expired filter still shows them (in the bottom section)
+     and every other filter behaves exactly as before. */
+  var sunk = list.filter(isSunkExpired);
+  var main = list.filter(function (c) { return !isSunkExpired(c); });
+  $('customers-list').innerHTML = main.length ? main.map(customerCardHtml).join('') : (sunk.length ? '<div class="empty">No customers here — see Expired Subscriptions below.</div>' : '<div class="empty">No match found.</div>');
+  var expEl = $('customers-expired');
+  if (expEl) expEl.innerHTML = sunk.length ? '<h2 style="margin-top:16px">⚫ Expired Subscriptions</h2>' + sunk.map(customerCardHtml).join('') : '';
+}
+function customerCardHtml(c) {
     var dl = daysLeft(c.end);
     var acct = DB.accounts.find(function (a) { return a.id === c.accountId; });
     var acctTxt = acct ? accountLabel(acct) : (c.profile || '');
@@ -1462,7 +1509,6 @@ function renderCustomers() {
       (profC === null ? 'Profit: <b style="color:var(--yellow)">estimated — cost missing</b>' : 'Profit: <b>' + num(Math.round(profC)) + '</b> (allocated cost)') + '</div>' +
       '<div class="dhint">👁 Tap card for full history ›</div>' +
       '<div class="actions">' + waBtn + '<button class="mini-btn ext" data-extend="' + c.id + '">⏳ Extend</button>' + cancBtn + '<button class="mini-btn" data-edit="customer:' + c.id + '">✏️ Edit</button><button class="mini-btn del" data-del="customer:' + c.id + '">Delete</button></div></div>';
-  }).join('');
 }
 
 /* ---------- rendering: money ---------- */
