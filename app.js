@@ -47,13 +47,16 @@ function load() {
   } catch (e) { return blankData(); }
 }
 /* ===== PHASE 1 PREVIEW ONLY — first-run seed with real data =====
-   On a fresh browser (nothing saved under LS_KEY yet) the preview starts
-   pre-loaded with a snapshot of the owner's real Digi Manager backup
-   (2026-11-28: 6 accounts, 27 customers, 29 sales, 3 spends, 3 emails) so he
-   can check every screen with his real numbers. Runs once per browser;
-   afterwards the preview behaves like the normal app, on this device only.
-   The backup carries no pinHash, so first open asks him to set a PIN, exactly
-   like a fresh install. Production does not have this block. */
+   The preview starts pre-loaded with a snapshot of the owner's real Digi
+   Manager backup (2026-11-28: 6 accounts, 27 customers, 29 sales, 3 spends,
+   3 emails) so he can check every screen with his real numbers. The seed is
+   written when there is no saved book yet OR the saved book is still empty
+   (0 accounts, 0 customers, 0 sales — e.g. he opened an earlier preview
+   build and only set a PIN, which saves a blank book). A PIN he already set
+   in the preview is kept. A book with anything real in it is NEVER
+   overwritten. The backup carries no pinHash, so on a truly fresh browser
+   first open asks him to set a PIN, exactly like a fresh install.
+   Production does not have this block. */
 var PREVIEW_SEED = {
   "accounts": [
     {
@@ -836,7 +839,16 @@ var PREVIEW_SEED = {
     }
   ]
 };
-try { if (!localStorage.getItem(LS_KEY)) localStorage.setItem(LS_KEY, JSON.stringify(PREVIEW_SEED)); } catch (e) {}
+try {
+  var _savedBook = null;
+  try { _savedBook = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); } catch (e) {}
+  var _bookEmpty = !_savedBook || ['accounts', 'customers', 'sales'].every(function (k) { return !Array.isArray(_savedBook[k]) || _savedBook[k].length === 0; });
+  if (_bookEmpty) {
+    var _seed = JSON.parse(JSON.stringify(PREVIEW_SEED));
+    if (_savedBook && _savedBook.pinHash) _seed.pinHash = _savedBook.pinHash; /* keep a PIN he already set in this preview */
+    localStorage.setItem(LS_KEY, JSON.stringify(_seed));
+  }
+} catch (e) {}
 
 var DB = load();
 function save() { localStorage.setItem(LS_KEY, JSON.stringify(DB)); schedulePush(); }
