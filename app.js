@@ -7,11 +7,13 @@ var LS_KEY = 'digiManagerV1';
 var SUPABASE_URL = 'https://ysbeddnvxsunkvibiggu.supabase.co';
 var SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlzYmVkZG52eHN1bmt2aWJpZ2d1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ1MzE4ODUsImV4cCI6MjExMDEwNzg4NX0.My8n9lCrsWNR1rQ2mdDOyDVZcASXYU-d9_X1g1VOw2E';
 var sb = null, cloudUser = null, pushTimer = null, lastPullAt = 0;
-try {
-  if (window.supabase && SUPABASE_URL.indexOf('YOUR-PROJECT') === -1) {
-    sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-  }
-} catch (e) { sb = null; }
+/* ===== PHASE 1 PREVIEW ONLY — cloud sync DISABLED =====
+   The Supabase client is deliberately never created in this preview build
+   (sb stays null). Every sync path in this file (pushCloud, pullCloud,
+   schedulePush, afterUnlock, doAuth) already no-ops when sb is null, so the
+   preview can NEVER read from or write to the owner's real cloud data.
+   Production does not have this change. */
+sb = null;
 
 var SERVICES = [
   { name: 'Netflix 4K', price: 350 },
@@ -44,6 +46,798 @@ function load() {
     return b;
   } catch (e) { return blankData(); }
 }
+/* ===== PHASE 1 PREVIEW ONLY — first-run seed with real data =====
+   On a fresh browser (nothing saved under LS_KEY yet) the preview starts
+   pre-loaded with a snapshot of the owner's real Digi Manager backup
+   (2026-11-28: 6 accounts, 27 customers, 29 sales, 3 spends, 3 emails) so he
+   can check every screen with his real numbers. Runs once per browser;
+   afterwards the preview behaves like the normal app, on this device only.
+   The backup carries no pinHash, so first open asks him to set a PIN, exactly
+   like a fresh install. Production does not have this block. */
+var PREVIEW_SEED = {
+  "accounts": [
+    {
+      "cost": 1098,
+      "expiry": "2026-12-17",
+      "id": "imp-acct-diginepal22",
+      "login": "diginepal22@outlook.com",
+      "password": "",
+      "profile": "P1 Resma | P2 Kamal | P3 Future Skill | P4 Krisa | P5 Raunak",
+      "purchase": "2026-10-17",
+      "service": "Netflix",
+      "slots": 5,
+      "supplier": ""
+    },
+    {
+      "cost": 1098,
+      "expiry": "2026-12-10",
+      "id": "imp-acct-diginepal2",
+      "login": "diginepal2@outlook.com",
+      "password": "",
+      "profile": "Digi Nepal 1: 9818478613 + 9825950221 | sandy: 9815914776 | dhurandhur: 9769737374 | Screenshot: - | Digital Store: 9768687123 | Digi Nepal 3: Abcd 9818464192",
+      "purchase": "2026-10-30",
+      "service": "Netflix",
+      "slots": 5,
+      "supplier": ""
+    },
+    {
+      "cost": 1098,
+      "expiry": "2026-12-05",
+      "id": "imp-acct-diginepalnet",
+      "login": "diginepalnet@outlook.com",
+      "password": "",
+      "profile": "Nikel: Resma / Nikel Bajracharya (@nikelbajra) | R: 9705403479 | Faishal: 9800910080 | nusharat: 9800910080 (shares Faishal) | Lazrossi: 9841311855 (TV, PIN 6967) + 9810687482 (2nd person, TV)",
+      "purchase": "2026-10-27",
+      "service": "Netflix",
+      "slots": 5,
+      "supplier": ""
+    },
+    {
+      "cost": 0,
+      "expiry": "2026-12-19",
+      "id": "imp-acct-prime-niki762",
+      "login": "niki.762@outlook.com",
+      "password": "",
+      "profile": "P1 Lucifer",
+      "purchase": "2026-11-19",
+      "service": "Prime Video",
+      "slots": 4,
+      "supplier": ""
+    },
+    {
+      "cost": 864.2,
+      "expiry": "2026-12-20",
+      "id": "imp-acct-spotify-1",
+      "login": "Spotify Account 1",
+      "password": "",
+      "profile": "P1 9847371356 | P2 Prasdihha",
+      "purchase": "2026-11-20",
+      "service": "Spotify Premium",
+      "slots": 5,
+      "supplier": ""
+    },
+    {
+      "cost": 1098,
+      "expiry": "2026-12-27",
+      "id": "imp-acct-sastosubs",
+      "login": "sastosubsnepal@outlook.com",
+      "password": "",
+      "profile": "",
+      "purchase": "2026-11-27",
+      "service": "Netflix",
+      "slots": 5,
+      "supplier": ""
+    }
+  ],
+  "customers": [
+    {
+      "accountId": "imp-acct-diginepal22",
+      "amount": 325,
+      "end": "2026-12-17",
+      "id": "imp-cust-kamal",
+      "name": "Kamal",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Profile 2",
+      "service": "Netflix",
+      "start": "2026-10-17",
+      "whatsapp": "9857067748"
+    },
+    {
+      "accountId": "imp-acct-diginepal22",
+      "amount": 325,
+      "end": "2026-12-19",
+      "id": "imp-cust-resma",
+      "name": "Resma",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Profile 1",
+      "service": "Netflix",
+      "start": "2026-10-17",
+      "whatsapp": ""
+    },
+    {
+      "accountId": "imp-acct-diginepal22",
+      "amount": 325,
+      "end": "2026-12-19",
+      "id": "imp-cust-futureskill",
+      "name": "Future Skill",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Profile 3",
+      "service": "Netflix",
+      "start": "2026-10-17",
+      "whatsapp": ""
+    },
+    {
+      "accountId": "imp-acct-diginepal22",
+      "amount": 325,
+      "cancelled": true,
+      "cancelledOn": "2026-11-19",
+      "end": "2026-11-17",
+      "id": "imp-cust-pratk",
+      "name": "Pratk",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Profile 4",
+      "service": "Netflix",
+      "start": "2026-10-17",
+      "whatsapp": "9768687123"
+    },
+    {
+      "accountId": "imp-acct-diginepal2",
+      "amount": 350,
+      "end": "2026-12-13",
+      "id": "imp-cust-dn1a",
+      "name": "Digi Nepal 1",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Digi Nepal 1",
+      "service": "Netflix",
+      "start": "2026-11-13",
+      "whatsapp": "9818478613"
+    },
+    {
+      "accountId": "imp-acct-diginepal2",
+      "amount": 350,
+      "end": "2026-12-13",
+      "id": "imp-cust-dn1b",
+      "name": "Digi Nepal 1 (2nd person)",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Digi Nepal 1",
+      "service": "Netflix",
+      "start": "2026-11-13",
+      "whatsapp": "9825950221"
+    },
+    {
+      "accountId": "imp-acct-diginepal2",
+      "amount": 0,
+      "end": "2026-11-18",
+      "id": "imp-cust-sandy",
+      "name": "Sandy",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "sandy",
+      "service": "Netflix",
+      "start": "2026-10-18",
+      "whatsapp": "9815914776"
+    },
+    {
+      "accountId": "imp-acct-diginepal2",
+      "amount": 325,
+      "end": "2026-12-11",
+      "id": "imp-cust-dhurandhur",
+      "name": "Dhurandhur",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "dhurandhur",
+      "service": "Netflix",
+      "start": "2026-11-11",
+      "whatsapp": "9769737374"
+    },
+    {
+      "accountId": "imp-acct-diginepal2",
+      "amount": 325,
+      "end": "2026-11-30",
+      "id": "imp-cust-screenshot",
+      "name": "Screenshot",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Screenshot",
+      "service": "Netflix",
+      "start": "2026-10-31",
+      "whatsapp": ""
+    },
+    {
+      "accountId": "imp-acct-diginepal2",
+      "amount": 320,
+      "end": "2026-11-29",
+      "id": "imp-cust-digitalstore",
+      "name": "Digital Store",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Digital Store",
+      "service": "Netflix",
+      "start": "2026-10-30",
+      "whatsapp": "9768687123"
+    },
+    {
+      "accountId": "imp-acct-diginepal2",
+      "amount": 325,
+      "end": "2026-11-30",
+      "id": "imp-cust-abcd",
+      "name": "Abcd",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Digi Nepal 3",
+      "service": "Netflix",
+      "start": "2026-10-30",
+      "whatsapp": "9818464192"
+    },
+    {
+      "accountId": "imp-acct-diginepalnet",
+      "amount": 325,
+      "end": "2026-12-27",
+      "id": "imp-cust-nikel-net",
+      "name": "Nikel",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Nikel",
+      "service": "Netflix",
+      "start": "2026-10-27",
+      "whatsapp": ""
+    },
+    {
+      "accountId": "imp-acct-diginepalnet",
+      "amount": 325,
+      "end": "2026-11-30",
+      "id": "imp-cust-r-net",
+      "name": "Profile R",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "R",
+      "service": "Netflix",
+      "start": "2026-10-30",
+      "whatsapp": "9705403479"
+    },
+    {
+      "accountId": "imp-acct-diginepalnet",
+      "amount": 310,
+      "end": "2026-12-12",
+      "id": "imp-cust-faishal-net",
+      "name": "Faishal",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Faishal",
+      "service": "Netflix",
+      "start": "2026-11-12",
+      "whatsapp": "9800910080"
+    },
+    {
+      "accountId": "imp-acct-diginepalnet",
+      "amount": 325,
+      "end": "2026-12-03",
+      "id": "imp-cust-nusharat-net",
+      "name": "Nusharat",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "nusharat",
+      "service": "Netflix",
+      "start": "2026-11-03",
+      "whatsapp": "9800910080"
+    },
+    {
+      "accountId": "imp-acct-diginepalnet",
+      "amount": 0,
+      "cancelled": true,
+      "cancelledOn": "2026-11-25",
+      "end": "2026-11-26",
+      "id": "imp-cust-nextgen-net",
+      "name": "Next Gen",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Next Gen",
+      "service": "Netflix",
+      "start": "2026-10-26",
+      "whatsapp": "9808873813"
+    },
+    {
+      "accountId": "imp-acct-diginepal22",
+      "amount": 325,
+      "end": "2026-12-13",
+      "id": "imp-cust-raunak-phone",
+      "name": "Raunak (Phone)",
+      "payment": "eSewa",
+      "plan": "29 Days",
+      "profile": "Profile 5",
+      "service": "Netflix",
+      "start": "2026-11-14",
+      "whatsapp": "9864477032"
+    },
+    {
+      "accountId": "imp-acct-diginepal22",
+      "amount": 325,
+      "end": "2026-12-13",
+      "id": "imp-cust-raunak-tv",
+      "name": "Raunak (TV)",
+      "payment": "eSewa",
+      "plan": "29 Days",
+      "profile": "Profile 5",
+      "service": "Netflix",
+      "start": "2026-11-14",
+      "whatsapp": "9864477032"
+    },
+    {
+      "accountId": "",
+      "amount": 2880,
+      "end": "2026-12-16",
+      "id": "cust-indra-20261116",
+      "name": "Indra",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "",
+      "service": "ChatGPT Plus",
+      "start": "2026-11-16",
+      "whatsapp": "9804503173"
+    },
+    {
+      "accountId": "imp-acct-prime-niki762",
+      "amount": 99,
+      "end": "2026-12-19",
+      "id": "imp-cust-lucifer",
+      "name": "Lucifer Yesk",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Profile 1",
+      "service": "Prime Video",
+      "start": "2026-11-19",
+      "whatsapp": "9813836489"
+    },
+    {
+      "accountId": "imp-acct-spotify-1",
+      "amount": 300,
+      "end": "2026-12-20",
+      "id": "imp-cust-spotify-9847371356",
+      "name": "9847371356",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Profile 1",
+      "service": "Spotify Premium",
+      "start": "2026-11-20",
+      "whatsapp": "9847371356"
+    },
+    {
+      "accountId": "imp-acct-spotify-1",
+      "amount": 300,
+      "end": "2026-12-20",
+      "id": "imp-cust-prasdihha",
+      "name": "Prasdihha",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Profile 2",
+      "service": "Spotify Premium",
+      "start": "2026-11-20",
+      "whatsapp": "9802850300"
+    },
+    {
+      "accountId": "",
+      "amount": 1600,
+      "end": "2027-05-22",
+      "id": "imp-cust-apeksha",
+      "name": "Apeksha",
+      "payment": "eSewa",
+      "plan": "6 Months",
+      "profile": "",
+      "service": "Spotify Premium",
+      "start": "2026-11-22",
+      "whatsapp": "9868051581"
+    },
+    {
+      "accountId": "",
+      "amount": 825,
+      "end": "2027-02-22",
+      "id": "imp-cust-jeeven",
+      "name": "Jeeven",
+      "payment": "eSewa",
+      "plan": "3 Months",
+      "profile": "",
+      "service": "Spotify Premium",
+      "start": "2026-11-22",
+      "whatsapp": "9767296312"
+    },
+    {
+      "accountId": "imp-acct-diginepalnet",
+      "amount": 620,
+      "end": "2027-01-25",
+      "id": "imp-cust-lazrossi-net",
+      "name": "Lazrossi",
+      "payment": "eSewa",
+      "plan": "2 Months",
+      "profile": "Lazrossi",
+      "service": "Netflix",
+      "start": "2026-11-25",
+      "whatsapp": "9841311855"
+    },
+    {
+      "accountId": "imp-acct-diginepalnet",
+      "amount": 250,
+      "end": "2026-12-26",
+      "id": "imp-cust-lazrossi-net-2nd",
+      "name": "Lazrossi (2nd person)",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Lazrossi",
+      "service": "Netflix",
+      "start": "2026-11-26",
+      "whatsapp": "9810687482"
+    },
+    {
+      "accountId": "imp-acct-diginepal22",
+      "amount": 300,
+      "end": "2026-12-26",
+      "id": "imp-cust-krisa-22",
+      "name": "Krisa",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Profile 4",
+      "service": "Netflix",
+      "start": "2026-11-26",
+      "whatsapp": "9804737236"
+    }
+  ],
+  "emails": [
+    {
+      "email": "diginepal22@outlook.com",
+      "id": "imp-email-diginepal22",
+      "note": "Netflix account login. Billing cycle: 17 Oct to 17 Nov 2026.",
+      "password": "",
+      "type": "Outlook",
+      "usedFor": "Netflix"
+    },
+    {
+      "email": "diginepal2@outlook.com",
+      "id": "imp-email-diginepal2",
+      "note": "Second Netflix account. Own billing date to confirm.",
+      "password": "",
+      "type": "Outlook",
+      "usedFor": "Netflix"
+    },
+    {
+      "email": "diginepalnet@outlook.com",
+      "id": "imp-email-diginepalnet",
+      "note": "Third Netflix account. Own billing date to confirm.",
+      "password": "",
+      "type": "Outlook",
+      "usedFor": "Netflix"
+    }
+  ],
+  "pinHash": "",
+  "sales": [
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-kamal",
+      "customer": "Kamal",
+      "date": "2026-10-17",
+      "id": "imp-sale-kamal",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-resma",
+      "customer": "Resma",
+      "date": "2026-10-17",
+      "id": "imp-sale-resma",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-futureskill",
+      "customer": "Future Skill",
+      "date": "2026-10-17",
+      "id": "imp-sale-futureskill",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-pratk",
+      "customer": "Pratk",
+      "date": "2026-10-17",
+      "id": "imp-sale-pratk",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 350,
+      "autoFrom": "imp-cust-dn1a",
+      "customer": "Digi Nepal 1",
+      "date": "2026-11-13",
+      "id": "imp-sale-dn1a",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 350,
+      "autoFrom": "imp-cust-dn1b",
+      "customer": "Digi Nepal 1 (2nd person)",
+      "date": "2026-11-13",
+      "id": "imp-sale-dn1b",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-dhurandhur",
+      "customer": "Dhurandhur",
+      "date": "2026-11-11",
+      "id": "imp-sale-dhurandhur",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-screenshot",
+      "customer": "Screenshot",
+      "date": "2026-10-31",
+      "id": "imp-sale-screenshot",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 320,
+      "autoFrom": "imp-cust-digitalstore",
+      "customer": "Digital Store",
+      "date": "2026-10-30",
+      "id": "imp-sale-digitalstore",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-abcd",
+      "customer": "Abcd",
+      "date": "2026-10-30",
+      "id": "imp-sale-abcd",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-nikel-net",
+      "customer": "Nikel",
+      "date": "2026-10-27",
+      "id": "imp-sale-nikel-net",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-r-net",
+      "customer": "Profile R",
+      "date": "2026-10-30",
+      "id": "imp-sale-r-net",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 310,
+      "autoFrom": "imp-cust-faishal-net",
+      "customer": "Faishal",
+      "date": "2026-11-12",
+      "id": "imp-sale-faishal-net",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-nusharat-net",
+      "customer": "Nusharat",
+      "date": "2026-11-03",
+      "id": "imp-sale-nusharat-net",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-raunak-phone",
+      "customer": "Raunak",
+      "date": "2026-11-14",
+      "id": "imp-sale-raunak",
+      "payment": "eSewa",
+      "plan": "29 Days",
+      "product": "Netflix"
+    },
+    {
+      "amount": 2880,
+      "autoFrom": "cust-indra-20261116",
+      "customer": "Indra",
+      "date": "2026-11-16",
+      "id": "sale-indra-20261116",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "ChatGPT Plus"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-kamal:ext:renew20261116",
+      "customer": "Kamal",
+      "date": "2026-11-16",
+      "id": "sale-kamal-renew-20261116",
+      "payment": "eSewa",
+      "plan": "1 Month renewal",
+      "product": "Netflix"
+    },
+    {
+      "amount": 99,
+      "autoFrom": "imp-cust-lucifer",
+      "customer": "Lucifer Yesk",
+      "date": "2026-11-19",
+      "id": "imp-sale-lucifer",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Prime Video"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-resma:ext:mwn1pl03mz5bi",
+      "customer": "Resma",
+      "date": "2026-11-19",
+      "id": "mwn1pl03whpm8",
+      "payment": "eSewa",
+      "plan": "1 Month renewal",
+      "product": "Netflix"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-futureskill:ext:mwn1pmkm6ozy0",
+      "customer": "Future Skill",
+      "date": "2026-11-19",
+      "id": "mwn1pmkmihzlo",
+      "payment": "eSewa",
+      "plan": "1 Month renewal",
+      "product": "Netflix"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-sandy:ext:mwn3e06z5jbww",
+      "customer": "Sandy",
+      "date": "2026-11-19",
+      "id": "mwn3e06zn3wjx",
+      "payment": "eSewa",
+      "plan": "1 Month renewal",
+      "product": "Netflix"
+    },
+    {
+      "amount": 300,
+      "autoFrom": "imp-cust-spotify-9847371356",
+      "customer": "9847371356",
+      "date": "2026-11-20",
+      "id": "sale-spotify-9847371356-20261120",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Spotify Premium"
+    },
+    {
+      "amount": 300,
+      "autoFrom": "imp-cust-prasdihha",
+      "customer": "Prasdihha",
+      "date": "2026-11-20",
+      "id": "sale-spotify-prasdihha-20261120",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Spotify Premium"
+    },
+    {
+      "amount": 1600,
+      "autoFrom": "imp-cust-apeksha",
+      "customer": "Apeksha",
+      "date": "2026-11-22",
+      "id": "sale-spotify-apeksha-20261122",
+      "payment": "eSewa",
+      "plan": "6 Months",
+      "product": "Spotify Premium"
+    },
+    {
+      "amount": 825,
+      "autoFrom": "imp-cust-jeeven",
+      "customer": "Jeeven",
+      "date": "2026-11-22",
+      "id": "sale-spotify-jeeven-20261122",
+      "payment": "eSewa",
+      "plan": "3 Months",
+      "product": "Spotify Premium"
+    },
+    {
+      "amount": 620,
+      "autoFrom": "imp-cust-lazrossi-net",
+      "customer": "Lazrossi",
+      "date": "2026-11-25",
+      "id": "sale-netflix-lazrossi-20261125",
+      "payment": "eSewa",
+      "plan": "2 Months",
+      "product": "Netflix"
+    },
+    {
+      "amount": 250,
+      "autoFrom": "imp-cust-lazrossi-net-2nd",
+      "customer": "Lazrossi (2nd person)",
+      "date": "2026-11-26",
+      "id": "sale-netflix-lazrossi2-20261126",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-nikel-net",
+      "customer": "Nikel",
+      "date": "2026-11-26",
+      "id": "sale-netflix-nikel-renew-20261126",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 300,
+      "autoFrom": "imp-cust-krisa-22",
+      "customer": "Krisa",
+      "date": "2026-11-26",
+      "id": "sale-netflix-krisa-20261126",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    }
+  ],
+  "spends": [
+    {
+      "amount": 2537.5,
+      "category": "Account Purchase",
+      "date": "2026-11-16",
+      "id": "spend-indra-20261116",
+      "item": "ChatGPT Plus purchase for Indra ($14.5 x 175)",
+      "product": "ChatGPT Plus",
+      "supplier": ""
+    },
+    {
+      "amount": 214,
+      "category": "Account Purchase",
+      "date": "2026-11-16",
+      "id": "spend-kamal-renew-20261116",
+      "item": "Netflix renewal cost - Kamal (diginepal22)",
+      "product": "Netflix",
+      "supplier": ""
+    },
+    {
+      "amount": 864.2,
+      "autoFrom": "imp-acct-spotify-1",
+      "category": "Account Purchase",
+      "date": "2026-11-20",
+      "id": "spend-spotify-acct-20261120",
+      "item": "Spotify Premium account purchase ($5.8 x 149) - 5 profiles",
+      "product": "Spotify Premium",
+      "supplier": ""
+    }
+  ]
+};
+try { if (!localStorage.getItem(LS_KEY)) localStorage.setItem(LS_KEY, JSON.stringify(PREVIEW_SEED)); } catch (e) {}
+
 var DB = load();
 function save() { localStorage.setItem(LS_KEY, JSON.stringify(DB)); schedulePush(); }
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
