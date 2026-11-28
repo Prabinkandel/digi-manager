@@ -970,7 +970,16 @@ function allocatedCost(c) {
   if (!c || !c.accountId) return null;
   var a = acctById(c.accountId); if (!a || accountCostMissing(a)) return null;
   var divisor = parseInt(a.slots, 10) || accountCustomers(a.id).length || 1;
-  return (parseFloat(a.cost) || 0) / divisor;
+  var profileCost = (parseFloat(a.cost) || 0) / divisor;
+  /* Owner rule (2026-11-28): ONE profile carries ONE cost, however many people
+     share it. The profile cost is split between the customers sharing that
+     profile, so their combined profit = (sale 1 + sale 2) − one profile cost —
+     the cost is never counted once per person. A customer with no profile
+     recorded keeps the full profile cost, exactly as before. */
+  var key = (c.profile || '').trim().toLowerCase();
+  if (!key) return profileCost;
+  var sharers = accountCustomers(a.id).filter(function (x) { return (x.profile || '').trim().toLowerCase() === key; }).length || 1;
+  return profileCost / sharers;
 }
 function customerProfit(c) { var ac = allocatedCost(c); if (ac === null) return null; return (parseFloat(c.amount) || 0) - ac; }
 function anyMissingCost() { return DB.accounts.some(function (a) { return accountCostMissing(a) && accountCustomers(a.id).length > 0; }); }
@@ -1082,7 +1091,7 @@ $('pin-pad').addEventListener('click', function (e) {
 var currentTab = 'home';
 function show(tab) {
   currentTab = tab;
-  ['home', 'orders', 'accounts', 'emails', 'customers', 'money', 'reports', 'renewals', 'settings', 'products'].forEach(function (v) {
+  ['home', 'orders', 'accounts', 'emails', 'customers', 'money', 'others', 'reports', 'renewals', 'settings', 'products'].forEach(function (v) {
     $('view-' + v).classList.toggle('hidden', v !== tab);
   });
   var btns = $('tabbar').querySelectorAll('button');
@@ -1511,6 +1520,54 @@ function customerCardHtml(c) {
       '<div class="actions">' + waBtn + '<button class="mini-btn ext" data-extend="' + c.id + '">⏳ Extend</button>' + cancBtn + '<button class="mini-btn" data-edit="customer:' + c.id + '">✏️ Edit</button><button class="mini-btn del" data-del="customer:' + c.id + '">Delete</button></div></div>';
 }
 
+/* ---------- rendering: other subscriptions ----------
+   Owner rule (2026-11-28): subscriptions NOT attached to a shared account
+   slot (no accountId) get their own tab, grouped by product (service).
+   Expiry urgency ranks everything: the group whose soonest expiry is
+   nearest sits at the top, and inside a group the soonest expiry comes
+   first (most overdue first). Rows mirror the Customers cards — tapping a
+   row opens the same customer detail (document-level data-cust handler). */
+function renderOthers() {
+  var el = $('others-list'); if (!el) return;
+  var list = DB.customers.filter(function (c) { return !c.accountId && !c.cancelled; });
+  if (!list.length) { el.innerHTML = '<div class="empty">No other subscriptions yet.</div>'; return; }
+  var groups = {};
+  list.forEach(function (c) { var k = c.service || 'Other'; (groups[k] = groups[k] || []).push(c); });
+  function soonestDl(cs) {
+    var m = null;
+    cs.forEach(function (c) { var d = daysLeft(c.end); if (d !== null && (m === null || d < m)) m = d; });
+    return m;
+  }
+  function byExpiry(x, y) {
+    var da = daysLeft(x.end), db = daysLeft(y.end);
+    return (da === null ? 9999 : da) - (db === null ? 9999 : db);
+  }
+  var keys = Object.keys(groups).sort(function (a, b) {
+    var da = soonestDl(groups[a]), db = soonestDl(groups[b]);
+    return (da === null ? 9999 : da) - (db === null ? 9999 : db);
+  });
+  el.innerHTML = keys.map(function (k) {
+    var cs = groups[k].slice().sort(byExpiry);
+    var sd = soonestDl(cs);
+    var soonestCust = sd === null ? null : cs.filter(function (c) { return daysLeft(c.end) === sd; })[0];
+    var head = '<div class="slot-group-head" style="margin:14px 0 6px">' + esc(k) + ' · ' + cs.length + ' customer' + (cs.length === 1 ? '' : 's') + (soonestCust ? ' · next expiry ' + fmtDate(soonestCust.end) : '') + '</div>';
+    return head + cs.map(function (c) {
+      var dl = daysLeft(c.end);
+      var waBtn = '';
+      if (c.whatsapp) {
+        var msg = encodeURIComponent('Namaste ' + c.name + ', your ' + c.service + (c.plan ? ' (' + c.plan + ')' : '') + ' from Digi Nepal expires on ' + fmtDate(c.end) + '. Please renew in time so your service does not stop. Thank you! — Digi Nepal');
+        waBtn = '<a class="mini-btn wa" style="text-decoration:none;color:#fff" href="https://wa.me/' + waNum(c.whatsapp) + '?text=' + msg + '" target="_blank" rel="noopener">💬 WhatsApp</a>';
+      }
+      return '<div class="card clickable ' + leftClass(dl) + '" data-cust="' + c.id + '"><div class="top"><div><div class="svc">' + esc(c.name) + '</div><div class="sub">' + esc(c.service) + (c.plan ? ' · ' + esc(c.plan) : '') + '</div></div>' + badge(dl) + '</div>' +
+        '<div class="meta">Bought: <b>' + fmtDate(c.start) + '</b> · Expiry: <b>' + fmtDate(c.end) + '</b><br>' +
+        (c.whatsapp ? 'WhatsApp: <b>' + esc(c.whatsapp) + '</b><br>' : '') +
+        'Price: <b>' + num(c.amount) + '</b>' + (c.payment ? ' · ' + esc(c.payment) : '') + '</div>' +
+        '<div class="dhint">👁 Tap card for full history ›</div>' +
+        '<div class="actions">' + waBtn + '<button class="mini-btn ext" data-extend="' + c.id + '">⏳ Extend</button></div></div>';
+    }).join('');
+  }).join('');
+}
+
 /* ---------- rendering: money ---------- */
 function sumWhere(arr, fn) { return arr.filter(fn).reduce(function (s, x) { return s + (parseFloat(x.amount) || 0); }, 0); }
 /* ---------- rendering: reports ---------- */
@@ -1777,7 +1834,7 @@ function openCustomerDetail(id) {
   var cm = $('cd-copymsg'); if (cm) cm.addEventListener('click', function () { copyText(renewalMsg(c), 'Renewal message copied ✓'); });
 }
 
-function renderAll() { renderHome(); renderOrders(); renderAccounts(); renderEmails(); renderCustomers(); renderMoney(); renderReports(); renderRenewals(); renderProducts(); }
+function renderAll() { renderHome(); renderOrders(); renderAccounts(); renderEmails(); renderCustomers(); renderOthers(); renderMoney(); renderReports(); renderRenewals(); renderProducts(); }
 
 /* ---------- global click: reveal / edit / delete ---------- */
 document.addEventListener('click', function (e) {
