@@ -1187,22 +1187,41 @@ function renderHomeMainAlerts() {
   }).join('') : '<div class="empty">✅ No main account expiring in the next 7 days</div>';
 }
 function renderHomeSlots() {
-  /* One block: service totals first, then one row per account. No profile names here —
-     profile names live on the account detail page only. */
+  /* One block: service totals first (unchanged), then compact one-line account
+     rows GROUPED BY SERVICE under a heading per service ("Netflix · 5 free"),
+     so at a glance it is clear which accounts are Netflix's and which are
+     Spotify's. No profile names here — they live on the account detail page. */
   var el = $('dash-slots'); if (!el) return;
   var tot = '<div class="slot-totals"><span>🎬 Netflix: <b>' + freeProfiles('netflix') + ' free</b></span><span>📺 Prime: <b>' + freeProfiles('prime') + ' free</b></span><span>🎵 Spotify: <b>' + freeProfiles('spotify') + ' free</b></span></div>';
-  var rows = DB.accounts.filter(function (a) { return (parseInt(a.slots, 10) || 0) > 0; }).map(function (a) {
+  var slotted = DB.accounts.filter(function (a) { return (parseInt(a.slots, 10) || 0) > 0; });
+  function slotRow(a) {
     var total = parseInt(a.slots, 10) || 0;
     var used = profilesOf(a.id).length;
     var free = Math.max(0, total - used);
     var segs = '';
     for (var i = 0; i < total; i++) segs += '<span class="qseg ' + (i < used ? 'used' : 'free') + '"></span>';
     for (var j = total; j < used; j++) segs += '<span class="qseg used"></span>';
-    return '<div class="qrow"><div class="qtop"><span class="qlogin">' + esc(a.login) + '</span><span>' + (free > 0 ? '<b style="color:var(--green)">' + free + ' left</b>' : '<b style="color:var(--red)">FULL</b>') + '</span></div>' +
-      '<div class="qbar">' + segs + '</div>' +
-      '<div class="sub">' + used + ' of ' + total + ' profiles used</div></div>';
+    return '<div class="qrow"><span class="qlogin">' + esc(a.login) + '</span><span class="qbar">' + segs + '</span><span class="qleft">' + (free > 0 ? '<b style="color:var(--green)">' + free + ' left</b>' : '<b style="color:var(--red)">FULL</b>') + '</span></div>';
+  }
+  function slotGroup(icon, label, list) {
+    var free = list.reduce(function (t, a) { return t + Math.max(0, (parseInt(a.slots, 10) || 0) - profilesOf(a.id).length); }, 0);
+    return '<div class="slot-group"><div class="slot-group-head">' + icon + ' ' + label + ' · ' + free + ' free</div>' + list.map(slotRow).join('') + '</div>';
+  }
+  var groups = [
+    { key: 'netflix', icon: '🎬', label: 'Netflix' },
+    { key: 'prime', icon: '📺', label: 'Prime Video' },
+    { key: 'spotify', icon: '🎵', label: 'Spotify' }
+  ];
+  var grouped = {};
+  var body = groups.map(function (g) {
+    var list = slotted.filter(function (a) { return (a.service || '').toLowerCase().indexOf(g.key) >= 0; });
+    if (!list.length) return '';
+    list.forEach(function (a) { grouped[a.id] = 1; });
+    return slotGroup(g.icon, g.label, list);
   }).join('');
-  el.innerHTML = '<div class="card quota">' + tot + (rows || '<div class="empty">No accounts yet.</div>') + '</div>';
+  var rest = slotted.filter(function (a) { return !grouped[a.id]; });
+  if (rest.length) body += slotGroup('📦', 'Other', rest);
+  el.innerHTML = '<div class="card quota">' + tot + (body || '<div class="empty">No accounts yet.</div>') + '</div>';
 }
 function renderHomeWarnings() {
   /* One card: missing-cost accounts + customers with unpaid balance. Each row opens its list. */
