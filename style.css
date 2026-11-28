@@ -199,3 +199,14 @@ main{padding:14px 14px 96px}
 :root[data-theme="light"] .stat .num.green{color:#16a34a}
 :root[data-theme="light"] .stat .num.red{color:#dc2626}
 :root[data-theme="light"] .stat .num.yellow{color:#ca8a04}
+
+/* v17: products screen + six home quick actions */
+.quick-row.six{grid-template-columns:repeat(6,1fr)}
+.quick-row.six .quick-btn span{font-size:10px}
+.prod-stats{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.pstat{font-size:12px;font-weight:700;border-radius:999px;padding:4px 9px;background:var(--card2);border:1px solid var(--line);color:var(--txt)}
+.pstat.ok{border-color:#166534}
+.pstat.warn{border-color:#a16207}
+.pstat.exp{border-color:#4b5563;color:var(--mut)}
+.prod-plans{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.plan-chip{font-size:12px;font-weight:600;border-radius:8px;padding:4px 8px;background:var(--card2);border:1px solid var(--line);color:var(--txt)}

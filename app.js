@@ -150,6 +150,16 @@ function accountProfit(a) {
   var rev = accountRevenue(a.id), cost = parseFloat(a.cost) || 0, missing = accountCostMissing(a);
   return { revenue: rev, cost: cost, profit: rev - cost, missing: missing, assigned: accountCustomers(a.id).length, free: Math.max(0, (parseInt(a.slots, 10) || 0) - profilesOf(a.id).length) };
 }
+function accountGlance(a) {
+  var cs = accountCustomers(a.id);
+  var active = 0, next = null, nextDl = null;
+  cs.forEach(function (c) {
+    var d = daysLeft(c.end);
+    if (d === null || d >= 0) active++;
+    if (d !== null && (nextDl === null || d < nextDl)) { next = c; nextDl = d; }
+  });
+  return { active: active, total: cs.length, next: next, nextDl: nextDl };
+}
 function allocatedCost(c) {
   if (!c || !c.accountId) return null;
   var a = acctById(c.accountId); if (!a || accountCostMissing(a)) return null;
@@ -266,7 +276,7 @@ $('pin-pad').addEventListener('click', function (e) {
 var currentTab = 'home';
 function show(tab) {
   currentTab = tab;
-  ['home', 'orders', 'accounts', 'emails', 'customers', 'money', 'reports', 'renewals', 'settings'].forEach(function (v) {
+  ['home', 'orders', 'accounts', 'emails', 'customers', 'money', 'reports', 'renewals', 'settings', 'products'].forEach(function (v) {
     $('view-' + v).classList.toggle('hidden', v !== tab);
   });
   var btns = $('tabbar').querySelectorAll('button');
@@ -380,13 +390,16 @@ function renderAccounts() {
   $('accounts-list').innerHTML = list.map(function (a) {
     var dl = daysLeft(a.expiry);
     var used = profilesOf(a.id).length, total = parseInt(a.slots, 10) || 0;
+    var gl = accountGlance(a);
     return '<div class="card clickable ' + leftClass(dl) + '" data-acct="' + a.id + '"><div class="top"><div><div class="svc">' + esc(a.service) + '</div><div class="sub">' + esc(a.login) + '</div></div>' + badge(dl) + '</div>' +
       '<div class="meta">Password: ' + pwHtml('a', a.id, a.password) + '<br>' +
       (a.profile ? 'Profile / PIN: <b>' + esc(a.profile) + '</b><br>' : '') +
       'Bought: <b>' + fmtDate(a.purchase) + '</b> · <b style="color:var(--yellow)">MAIN ACCOUNT EXPIRY: ' + fmtDate(a.expiry) + '</b><br>' +
       'Cost: <b>' + num(a.cost) + '</b>' + (a.supplier ? ' · Supplier: <b>' + esc(a.supplier) + '</b>' : '') + (accountCostMissing(a) ? ' · <b style="color:var(--red)">⚠ NO PURCHASE COST RECORDED</b>' : '') + '<br>' +
       (function () { var ap = accountProfit(a); return 'Revenue: <b>' + num(ap.revenue) + '</b> · Account Profit: <b>' + (ap.missing ? 'estimated ' : '') + num(ap.profit) + '</b><br>'; })() +
-      'Profiles: <b>' + used + ' used / ' + Math.max(0, total - used) + ' free</b> of ' + total + '</div>' +
+      'Profiles: <b>' + used + ' used / ' + Math.max(0, total - used) + ' free</b> of ' + total + '<br>' +
+      '👥 Active customers: <b>' + gl.active + '</b> of ' + gl.total + ' · Slots: <b>' + used + '/' + total + ' · ' + Math.max(0, total - used) + ' free</b><br>' +
+      (gl.next ? '🔜 Soonest renewal: <b>' + esc(gl.next.name) + '</b> — ends <b>' + fmtDate(gl.next.end) + '</b> ' + badge(gl.nextDl) : '🔜 Soonest renewal: <b>—</b>') + '</div>' +
       '<div class="dhint">👁 Tap card for account &amp; profile details ›</div>' +
       '<div class="actions"><button class="mini-btn" data-edit="account:' + a.id + '">✏️ Edit</button><button class="mini-btn del" data-del="account:' + a.id + '">Delete</button></div></div>';
   }).join('');
@@ -436,6 +449,70 @@ function openAccountDetail(id) {
     '<button type="button" class="add-btn" id="detail-edit" style="width:100%;margin-top:6px">✏️ Edit this account</button>';
   $('sheet-wrap').classList.remove('hidden');
   $('detail-edit').addEventListener('click', function () { openSheet('account', a.id); });
+}
+
+/* ---------- rendering: products (v17) ----------
+   Aggregated live from customers + sales only — no separate product data.
+   Cancelled customers are excluded everywhere, matching Reports/Renewals. */
+function productStats() {
+  var map = {};
+  function entry(k) {
+    k = String(k || 'Other').trim() || 'Other';
+    if (!map[k]) map[k] = { name: k, active: 0, expiring: 0, expired: 0, salesTotal: 0, salesCount: 0, plans: {}, customers: [] };
+    return map[k];
+  }
+  DB.customers.forEach(function (c) {
+    if (c.cancelled) return;
+    var p = entry(c.service);
+    p.customers.push(c);
+    var d = daysLeft(c.end);
+    if (d === null || d >= 0) p.active++;
+    if (d !== null && d >= 0 && d <= 7) p.expiring++;
+    if (d !== null && d < 0) p.expired++;
+  });
+  DB.sales.forEach(function (s) {
+    var p = entry(s.product);
+    var amt = parseFloat(s.amount) || 0;
+    p.salesTotal += amt;
+    p.salesCount++;
+    var pk = String(s.plan || '') + '|' + amt;
+    if (!p.plans[pk]) p.plans[pk] = { plan: s.plan || '', amount: amt, n: 0 };
+    p.plans[pk].n++;
+  });
+  return Object.keys(map).map(function (k) { return map[k]; }).sort(function (a, b) { return (b.salesTotal - a.salesTotal) || a.name.localeCompare(b.name); });
+}
+function renderProducts() {
+  var el = $('products-list'); if (!el) return;
+  var stats = productStats();
+  if (!stats.length) { el.innerHTML = '<div class="empty">No products yet.<br>Products appear here automatically from your customers and sales.</div>'; return; }
+  el.innerHTML = stats.map(function (p) {
+    var plans = Object.keys(p.plans).map(function (k) { return p.plans[k]; }).sort(function (a, b) { return a.amount - b.amount; });
+    var planHtml = plans.length ? plans.map(function (pl) { return '<span class="plan-chip">' + esc(pl.plan || 'Plan') + ' · ' + num(pl.amount) + (pl.n > 1 ? ' ×' + pl.n : '') + '</span>'; }).join('') : '<span class="sub">No sales recorded yet</span>';
+    return '<div class="card clickable" data-prod="' + esc(p.name) + '"><div class="top"><div><div class="svc">📦 ' + esc(p.name) + '</div><div class="sub">' + p.customers.length + ' customer' + (p.customers.length === 1 ? '' : 's') + ' · ' + p.salesCount + ' sale' + (p.salesCount === 1 ? '' : 's') + '</div></div><div class="amt-in">' + num(p.salesTotal) + '</div></div>' +
+      '<div class="prod-stats"><span class="pstat ok">🟢 ' + p.active + ' active</span><span class="pstat warn">🟡 ' + p.expiring + ' expiring ≤7d</span><span class="pstat exp">⚫ ' + p.expired + ' expired</span></div>' +
+      '<div class="prod-plans">' + planHtml + '</div>' +
+      '<div class="dhint">👁 Tap card for customer list ›</div></div>';
+  }).join('');
+}
+
+/* ---------- product detail (tap a product card) ---------- */
+function openProductDetail(name) {
+  var p = null;
+  productStats().forEach(function (x) { if (x.name === name) p = x; });
+  if (!p) return;
+  sheetKind = 'detail'; sheetId = name;
+  $('sheet-title').textContent = p.name + ' — Customers';
+  var list = p.customers.slice().sort(function (a, b) {
+    var da = daysLeft(a.end), db = daysLeft(b.end);
+    return (da === null ? 9999 : da) - (db === null ? 9999 : db);
+  });
+  var head = '<div class="prod-stats" style="margin:0 0 10px"><span class="pstat ok">🟢 ' + p.active + ' active</span><span class="pstat warn">🟡 ' + p.expiring + ' expiring ≤7d</span><span class="pstat exp">⚫ ' + p.expired + ' expired</span><span class="pstat">💰 ' + num(p.salesTotal) + ' total sales</span></div>';
+  var rows = list.length ? list.map(function (c) {
+    var wa = c.whatsapp ? '<div class="actions" style="margin-top:6px"><a class="mini-btn wa" style="text-decoration:none;color:#fff" href="https://wa.me/' + waNum(c.whatsapp) + '" target="_blank" rel="noopener">💬 Chat on WhatsApp</a></div>' : '';
+    return '<div class="dprof-cust"><div><b>' + esc(c.name) + '</b>' + (c.whatsapp ? ' · ' + esc(c.whatsapp) : '') + '<div class="sub">' + esc(c.plan || '—') + ' · Ends ' + fmtDate(c.end) + ' · ' + num(c.amount) + '</div>' + wa + '</div>' + badge(daysLeft(c.end)) + '</div>';
+  }).join('') : '<div class="empty">No current customers for this product.</div>';
+  $('sheet-form').innerHTML = head + rows;
+  $('sheet-wrap').classList.remove('hidden');
 }
 
 /* ---------- rendering: emails ---------- */
@@ -822,7 +899,7 @@ function openCustomerDetail(id) {
   var cm = $('cd-copymsg'); if (cm) cm.addEventListener('click', function () { copyText(renewalMsg(c), 'Renewal message copied ✓'); });
 }
 
-function renderAll() { renderHome(); renderOrders(); renderAccounts(); renderEmails(); renderCustomers(); renderMoney(); renderReports(); renderRenewals(); }
+function renderAll() { renderHome(); renderOrders(); renderAccounts(); renderEmails(); renderCustomers(); renderMoney(); renderReports(); renderRenewals(); renderProducts(); }
 
 /* ---------- global click: reveal / edit / delete ---------- */
 document.addEventListener('click', function (e) {
@@ -848,6 +925,8 @@ document.addEventListener('click', function (e) {
   if (cu && !e.target.closest('button') && !e.target.closest('a')) { openCustomerDetail(cu.getAttribute('data-cust')); return; }
   var ac = e.target.closest('[data-acct]');
   if (ac && !e.target.closest('button')) { openAccountDetail(ac.getAttribute('data-acct')); return; }
+  var pd = e.target.closest('[data-prod]');
+  if (pd && !e.target.closest('button') && !e.target.closest('a')) { openProductDetail(pd.getAttribute('data-prod')); return; }
   var add = e.target.closest('[data-add]');
   if (add) { openSheet(add.getAttribute('data-add'), null); return; }
 });
