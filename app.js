@@ -7,11 +7,13 @@ var LS_KEY = 'digiManagerV1';
 var SUPABASE_URL = 'https://ysbeddnvxsunkvibiggu.supabase.co';
 var SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlzYmVkZG52eHN1bmt2aWJpZ2d1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ1MzE4ODUsImV4cCI6MjExMDEwNzg4NX0.My8n9lCrsWNR1rQ2mdDOyDVZcASXYU-d9_X1g1VOw2E';
 var sb = null, cloudUser = null, pushTimer = null, lastPullAt = 0;
-try {
-  if (window.supabase && SUPABASE_URL.indexOf('YOUR-PROJECT') === -1) {
-    sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-  }
-} catch (e) { sb = null; }
+/* ===== PHASE 4 PREVIEW ONLY — cloud sync DISABLED =====
+   The Supabase client is deliberately never created in this preview build
+   (sb stays null). Every sync path in this file (pushCloud, pullCloud,
+   schedulePush, afterUnlock, doAuth) already no-ops when sb is null, so the
+   preview can NEVER read from or write to the owner's real cloud data.
+   Production does not have this change. */
+sb = null;
 
 var SERVICES = [
   { name: 'Netflix 4K', price: 350 },
@@ -44,6 +46,1566 @@ function load() {
     return b;
   } catch (e) { return blankData(); }
 }
+/* ===== PHASE 4 PREVIEW ONLY — first-run seed with real data =====
+   The preview starts pre-loaded with a snapshot of the owner's real Digi
+   Manager backup (2026-12-02: 9 accounts, 49 customers, 58 sales,
+   19 spends) so he can check every screen with his real numbers. The seed
+   is written when there is no saved book yet OR the saved book is still
+   empty (0 accounts, 0 customers, 0 sales). A PIN he already set in the
+   preview is kept. A book with anything real in it is NEVER overwritten.
+   Production does not have this block. */
+var PREVIEW_SEED = {
+  "accounts": [
+    {
+      "cost": 1098,
+      "expiry": "2026-12-17",
+      "id": "imp-acct-diginepal22",
+      "login": "diginepal22@outlook.com",
+      "password": "",
+      "profile": "P1 Resma | P2 Kamal | P3 Future Skill | P4 Krisa | P5 Raunak",
+      "purchase": "2026-10-17",
+      "service": "Netflix",
+      "slots": 5,
+      "supplier": ""
+    },
+    {
+      "cost": 1098,
+      "expiry": "2026-12-10",
+      "id": "imp-acct-diginepal2",
+      "login": "diginepal2@outlook.com",
+      "password": "",
+      "profile": "Digi Nepal 1: 9818478613 + 9825950221 | dhurandhur: 9769737374 | Screenshot: - | Digital Store: 9768687123 | Digi Nepal 3: Abcd 9818464192",
+      "purchase": "2026-10-30",
+      "service": "Netflix",
+      "slots": 5,
+      "supplier": ""
+    },
+    {
+      "cost": 1098,
+      "expiry": "2026-12-05",
+      "id": "imp-acct-diginepalnet",
+      "login": "diginepalnet@outlook.com",
+      "password": "",
+      "profile": "Nikel: Resma / Nikel Bajracharya (@nikelbajra) | R: 9705403479 | Faishal: 9800910080 | Lazrossi: 9841311855 (TV, PIN 6967) + 9810687482 (2nd person, TV)",
+      "purchase": "2026-10-27",
+      "service": "Netflix",
+      "slots": 5,
+      "supplier": ""
+    },
+    {
+      "cost": 0,
+      "expiry": "2026-12-19",
+      "id": "imp-acct-prime-niki762",
+      "login": "niki.762@outlook.com",
+      "password": "",
+      "profile": "P1 Lucifer",
+      "purchase": "2026-11-19",
+      "service": "Prime Video",
+      "slots": 4,
+      "supplier": ""
+    },
+    {
+      "cost": 864.2,
+      "expiry": "2026-12-20",
+      "id": "imp-acct-spotify-1",
+      "login": "Spotify Account 1",
+      "password": "",
+      "profile": "P3 9716611820",
+      "purchase": "2026-11-20",
+      "service": "Spotify Premium",
+      "slots": 5,
+      "supplier": ""
+    },
+    {
+      "cost": 1098,
+      "expiry": "2026-12-27",
+      "id": "imp-acct-sastosubs",
+      "login": "sastosubsnepal@outlook.com",
+      "password": "",
+      "profile": "Rk: 9817476752 (2 screens) | P3 It's me: 9800910080 | P4 Miki: 9869036907",
+      "purchase": "2026-11-27",
+      "service": "Netflix",
+      "slots": 5,
+      "supplier": ""
+    },
+    {
+      "cost": 180,
+      "expiry": "2027-05-28",
+      "id": "imp-acct-prime-takbhai",
+      "login": "takbhai2988@outlook.com",
+      "password": "",
+      "profile": "Full Account: 9817329678",
+      "purchase": "2026-11-28",
+      "service": "Prime Video",
+      "slots": 1,
+      "supplier": ""
+    },
+    {
+      "cost": 180,
+      "expiry": "2027-05-27",
+      "id": "imp-acct-prime-20261127",
+      "login": "b5bwhx176@outlook.com",
+      "password": "",
+      "profile": "nikel: 9869036907 | First Profile: 9827758589 | Yuvraj: 9865257693 | 9842746117",
+      "purchase": "2026-11-27",
+      "service": "Prime Video",
+      "slots": 4,
+      "supplier": ""
+    },
+    {
+      "cost": 180,
+      "expiry": "2027-05-27",
+      "id": "imp-acct-prime-b4kwyh529",
+      "login": "b4kwyh529@outlook.com",
+      "password": "",
+      "profile": "Full Account: 9742936255",
+      "purchase": "2026-11-27",
+      "service": "Prime Video",
+      "slots": 1,
+      "supplier": ""
+    }
+  ],
+  "customers": [
+    {
+      "accountId": "imp-acct-diginepal22",
+      "amount": 325,
+      "end": "2026-12-17",
+      "id": "imp-cust-kamal",
+      "name": "Kamal",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Profile 2",
+      "service": "Netflix",
+      "start": "2026-10-17",
+      "whatsapp": "9857067748"
+    },
+    {
+      "accountId": "imp-acct-diginepal22",
+      "amount": 325,
+      "end": "2026-12-19",
+      "id": "imp-cust-resma",
+      "name": "Resma",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Profile 1",
+      "service": "Netflix",
+      "start": "2026-10-17",
+      "whatsapp": ""
+    },
+    {
+      "accountId": "imp-acct-diginepal22",
+      "amount": 325,
+      "end": "2026-12-19",
+      "id": "imp-cust-futureskill",
+      "name": "Future Skill",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Profile 3",
+      "service": "Netflix",
+      "start": "2026-10-17",
+      "whatsapp": ""
+    },
+    {
+      "accountId": "imp-acct-diginepal22",
+      "amount": 325,
+      "cancelled": true,
+      "cancelledOn": "2026-11-19",
+      "end": "2026-11-17",
+      "id": "imp-cust-pratk",
+      "name": "Pratk",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Profile 4",
+      "service": "Netflix",
+      "start": "2026-10-17",
+      "whatsapp": "9768687123"
+    },
+    {
+      "accountId": "imp-acct-diginepal2",
+      "amount": 350,
+      "end": "2026-12-13",
+      "id": "imp-cust-dn1a",
+      "name": "Digi Nepal 1",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Digi Nepal 1",
+      "service": "Netflix",
+      "start": "2026-11-13",
+      "whatsapp": "9818478613"
+    },
+    {
+      "accountId": "imp-acct-diginepal2",
+      "amount": 350,
+      "end": "2026-12-13",
+      "id": "imp-cust-dn1b",
+      "name": "Digi Nepal 1 (2nd person)",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Digi Nepal 1",
+      "service": "Netflix",
+      "start": "2026-11-13",
+      "whatsapp": "9825950221"
+    },
+    {
+      "accountId": "imp-acct-diginepal2",
+      "amount": 325,
+      "end": "2026-12-11",
+      "id": "imp-cust-dhurandhur",
+      "name": "Dhurandhur",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "dhurandhur",
+      "service": "Netflix",
+      "start": "2026-11-11",
+      "whatsapp": "9769737374"
+    },
+    {
+      "accountId": "imp-acct-diginepal2",
+      "amount": 325,
+      "end": "2026-11-30",
+      "id": "imp-cust-screenshot",
+      "name": "Screenshot",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Screenshot",
+      "service": "Netflix",
+      "start": "2026-10-31",
+      "whatsapp": ""
+    },
+    {
+      "accountId": "imp-acct-diginepal2",
+      "amount": 320,
+      "end": "2026-11-29",
+      "id": "imp-cust-digitalstore",
+      "name": "Digital Store",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Digital Store",
+      "service": "Netflix",
+      "start": "2026-10-30",
+      "whatsapp": "9768687123"
+    },
+    {
+      "accountId": "imp-acct-diginepal2",
+      "amount": 325,
+      "end": "2026-12-30",
+      "id": "imp-cust-abcd",
+      "name": "Abcd",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Digi Nepal 3",
+      "service": "Netflix",
+      "start": "2026-10-30",
+      "whatsapp": "9818464192"
+    },
+    {
+      "accountId": "imp-acct-diginepalnet",
+      "amount": 325,
+      "end": "2026-12-27",
+      "id": "imp-cust-nikel-net",
+      "name": "Nikel",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Nikel",
+      "service": "Netflix",
+      "start": "2026-10-27",
+      "whatsapp": ""
+    },
+    {
+      "accountId": "imp-acct-diginepalnet",
+      "amount": 325,
+      "end": "2026-12-30",
+      "id": "imp-cust-r-net",
+      "name": "Profile R",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "R",
+      "service": "Netflix",
+      "start": "2026-10-30",
+      "whatsapp": "9705403479"
+    },
+    {
+      "accountId": "imp-acct-diginepalnet",
+      "amount": 310,
+      "end": "2026-12-12",
+      "id": "imp-cust-faishal-net",
+      "name": "Faishal",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Faishal",
+      "service": "Netflix",
+      "start": "2026-11-12",
+      "whatsapp": "9800910080"
+    },
+    {
+      "accountId": "imp-acct-diginepalnet",
+      "amount": 0,
+      "cancelled": true,
+      "cancelledOn": "2026-11-25",
+      "end": "2026-11-26",
+      "id": "imp-cust-nextgen-net",
+      "name": "Next Gen",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Next Gen",
+      "service": "Netflix",
+      "start": "2026-10-26",
+      "whatsapp": "9808873813"
+    },
+    {
+      "accountId": "imp-acct-diginepal22",
+      "amount": 325,
+      "end": "2026-12-13",
+      "id": "imp-cust-raunak-phone",
+      "name": "Raunak (Phone)",
+      "payment": "eSewa",
+      "plan": "29 Days",
+      "profile": "Profile 5",
+      "service": "Netflix",
+      "start": "2026-11-14",
+      "whatsapp": "9864477032"
+    },
+    {
+      "accountId": "imp-acct-diginepal22",
+      "amount": 325,
+      "end": "2026-12-13",
+      "id": "imp-cust-raunak-tv",
+      "name": "Raunak (TV)",
+      "payment": "eSewa",
+      "plan": "29 Days",
+      "profile": "Profile 5",
+      "service": "Netflix",
+      "start": "2026-11-14",
+      "whatsapp": "9864477032"
+    },
+    {
+      "accountId": "",
+      "amount": 2880,
+      "end": "2026-12-16",
+      "id": "cust-indra-20261116",
+      "name": "Indra",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "",
+      "service": "ChatGPT Plus",
+      "start": "2026-11-16",
+      "whatsapp": "9804503173"
+    },
+    {
+      "accountId": "imp-acct-prime-niki762",
+      "amount": 99,
+      "end": "2026-12-19",
+      "id": "imp-cust-lucifer",
+      "name": "Lucifer Yesk",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Profile 1",
+      "service": "Prime Video",
+      "start": "2026-11-19",
+      "whatsapp": "9813836489"
+    },
+    {
+      "accountId": "",
+      "amount": 350,
+      "end": "2027-02-20",
+      "id": "imp-cust-spotify-9847371356",
+      "name": "9847371356",
+      "payment": "eSewa",
+      "plan": "3 Months",
+      "profile": "Pre-activated (own account)",
+      "service": "Spotify Premium",
+      "start": "2026-11-20",
+      "whatsapp": "9847371356"
+    },
+    {
+      "accountId": "",
+      "amount": 1600,
+      "end": "2027-05-22",
+      "id": "imp-cust-apeksha",
+      "name": "Apeksha",
+      "payment": "eSewa",
+      "plan": "6 Months",
+      "profile": "",
+      "service": "Spotify Premium",
+      "start": "2026-11-22",
+      "whatsapp": "9868051581"
+    },
+    {
+      "accountId": "",
+      "amount": 825,
+      "end": "2027-02-22",
+      "id": "imp-cust-jeeven",
+      "name": "Jeeven",
+      "payment": "eSewa",
+      "plan": "3 Months",
+      "profile": "",
+      "service": "Spotify Premium",
+      "start": "2026-11-22",
+      "whatsapp": "9767296312"
+    },
+    {
+      "accountId": "imp-acct-diginepalnet",
+      "amount": 620,
+      "end": "2027-01-25",
+      "id": "imp-cust-lazrossi-net",
+      "name": "Lazrossi",
+      "payment": "eSewa",
+      "plan": "2 Months",
+      "profile": "Lazrossi",
+      "service": "Netflix",
+      "start": "2026-11-25",
+      "whatsapp": "9841311855"
+    },
+    {
+      "accountId": "imp-acct-diginepalnet",
+      "amount": 250,
+      "end": "2026-12-26",
+      "id": "imp-cust-lazrossi-net-2nd",
+      "name": "Lazrossi (2nd person)",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Lazrossi",
+      "service": "Netflix",
+      "start": "2026-11-26",
+      "whatsapp": "9810687482"
+    },
+    {
+      "accountId": "imp-acct-diginepal22",
+      "amount": 300,
+      "end": "2026-12-26",
+      "id": "imp-cust-krisa-22",
+      "name": "Krisa",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Profile 4",
+      "service": "Netflix",
+      "start": "2026-11-26",
+      "whatsapp": "9804737236"
+    },
+    {
+      "accountId": "imp-acct-sastosubs",
+      "amount": 650,
+      "end": "2026-12-28",
+      "id": "imp-cust-sastosubs-9817476752",
+      "name": "One People, Two Profile",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Rk",
+      "service": "Netflix",
+      "start": "2026-11-28",
+      "whatsapp": "9817476752"
+    },
+    {
+      "accountId": "",
+      "amount": 400,
+      "end": "2026-12-28",
+      "id": "imp-cust-capcut-9806799926",
+      "name": "CapCut 9806799926",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "2 Devices - Account: hazemud769@gpt2day.com",
+      "service": "CapCut Pro",
+      "start": "2026-11-28",
+      "whatsapp": "9806799926"
+    },
+    {
+      "accountId": "imp-acct-prime-takbhai",
+      "amount": 300,
+      "end": "2026-12-28",
+      "id": "imp-cust-prime-9817329678",
+      "name": "Prime 9817329678",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Full Account",
+      "service": "Prime Video",
+      "start": "2026-11-28",
+      "whatsapp": "9817329678"
+    },
+    {
+      "accountId": "imp-acct-prime-b4kwyh529",
+      "amount": 350,
+      "end": "2026-12-27",
+      "id": "imp-cust-prime-9742936255",
+      "name": "Prime 9742936255",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Full Account",
+      "service": "Prime Video",
+      "start": "2026-11-27",
+      "whatsapp": "9742936255"
+    },
+    {
+      "accountId": "",
+      "amount": 399,
+      "end": "2027-02-27",
+      "id": "imp-cust-spotify-9709204009",
+      "name": "Spotify 9709204009",
+      "payment": "eSewa",
+      "plan": "3 Months",
+      "profile": "Pre-activated - Account: anton7918022002@hotmail.com (with warranty)",
+      "service": "Spotify Premium",
+      "start": "2026-11-27",
+      "whatsapp": "9709204009"
+    },
+    {
+      "accountId": "",
+      "amount": 280,
+      "end": "2026-12-26",
+      "id": "imp-cust-capcut-9825950221",
+      "name": "Paribinash Shrestha",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Team",
+      "service": "CapCut Pro",
+      "start": "2026-11-26",
+      "whatsapp": "9825950221"
+    },
+    {
+      "accountId": "",
+      "amount": 300,
+      "end": "2026-12-24",
+      "id": "imp-cust-capcut-9709430916",
+      "name": "CapCut 9709430916",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "",
+      "service": "CapCut Pro",
+      "start": "2026-11-24",
+      "whatsapp": "9709430916"
+    },
+    {
+      "accountId": "imp-acct-spotify-1",
+      "amount": 300,
+      "end": "2026-12-23",
+      "id": "imp-cust-spotify-9716611820",
+      "name": "Spotify 9716611820",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Profile 3",
+      "service": "Spotify Premium",
+      "start": "2026-11-23",
+      "whatsapp": "9716611820"
+    },
+    {
+      "accountId": "",
+      "amount": 325,
+      "end": "2026-12-23",
+      "id": "imp-cust-capcut-9714602883",
+      "name": "CapCut 9714602883",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "",
+      "service": "CapCut Pro",
+      "start": "2026-11-23",
+      "whatsapp": "9714602883"
+    },
+    {
+      "accountId": "imp-acct-diginepal22",
+      "amount": 350,
+      "end": "2026-12-23",
+      "id": "imp-cust-diwas",
+      "name": "Diwas Singh Thakuri",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Diwas Singh Thakuri",
+      "service": "Netflix",
+      "start": "2026-11-23",
+      "whatsapp": "9716537019"
+    },
+    {
+      "accountId": "",
+      "amount": 300,
+      "end": "2026-12-19",
+      "id": "imp-cust-capcut-9747237424",
+      "name": "CapCut 9747237424",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "",
+      "service": "CapCut Pro",
+      "start": "2026-11-19",
+      "whatsapp": "9747237424"
+    },
+    {
+      "accountId": "imp-acct-prime-20261127",
+      "amount": 99,
+      "end": "2026-12-29",
+      "id": "imp-cust-prime-9869036907",
+      "name": "Prime 9869036907",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "nikel",
+      "service": "Prime Video",
+      "start": "2026-11-29",
+      "whatsapp": "9869036907"
+    },
+    {
+      "accountId": "",
+      "amount": 300,
+      "end": "2027-01-02",
+      "id": "imp-cust-spotify-9849927611",
+      "name": "Spotify 9849927611",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Account: sastosubsnepal@outlook.com",
+      "service": "Spotify Premium",
+      "start": "2026-12-02",
+      "whatsapp": "9849927611"
+    },
+    {
+      "accountId": "imp-acct-sastosubs",
+      "amount": 300,
+      "end": "2027-01-02",
+      "id": "imp-cust-sastosubs-9800910080",
+      "name": "Netflix 9800910080",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "It's me",
+      "service": "Netflix",
+      "start": "2026-12-02",
+      "whatsapp": "9800910080"
+    },
+    {
+      "accountId": "",
+      "amount": 350,
+      "end": "2027-01-02",
+      "id": "imp-cust-capcut-9709996712",
+      "name": "DS Photographer",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Account: sibar6790@yahot.link",
+      "service": "CapCut Pro",
+      "start": "2026-12-02",
+      "whatsapp": "9709996712"
+    },
+    {
+      "accountId": "imp-acct-prime-20261127",
+      "amount": 99,
+      "end": "2027-01-02",
+      "id": "imp-cust-prime-9827758589",
+      "name": "Prime 9827758589",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "First Profile",
+      "service": "Prime Video",
+      "start": "2026-12-02",
+      "whatsapp": "9827758589"
+    },
+    {
+      "accountId": "",
+      "amount": 1600,
+      "end": "2027-05-30",
+      "id": "imp-cust-prasdihha",
+      "name": "Prasdihha",
+      "payment": "eSewa",
+      "plan": "6 Months",
+      "profile": "Profile 2",
+      "service": "Spotify Premium",
+      "start": "2026-11-30",
+      "whatsapp": "9802850300"
+    },
+    {
+      "accountId": "imp-acct-sastosubs",
+      "amount": 350,
+      "end": "2027-01-02",
+      "id": "imp-cust-sasto-nikel-9869036907",
+      "name": "Nikel Bajracharya",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Miki",
+      "service": "Netflix",
+      "start": "2026-12-02",
+      "whatsapp": "9869036907"
+    },
+    {
+      "accountId": "",
+      "amount": 290,
+      "end": "2026-12-29",
+      "id": "imp-cust-capcut-9829618200",
+      "name": "CapCut 9829618200",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Account: g0rtblv1va@tmailku.com",
+      "service": "CapCut Pro",
+      "start": "2026-11-29",
+      "whatsapp": "9829618200"
+    },
+    {
+      "accountId": "",
+      "amount": 99,
+      "end": "2026-12-27",
+      "id": "imp-cust-prime-9709204009",
+      "name": "Prime 9709204009",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Account: anton7918022002@hotmail.com",
+      "service": "Prime Video",
+      "start": "2026-11-27",
+      "whatsapp": "9709204009"
+    },
+    {
+      "accountId": "imp-acct-prime-20261127",
+      "amount": 99,
+      "end": "2026-12-27",
+      "id": "imp-cust-prime-yuvraj-9865257693",
+      "name": "Yuvraj Varma",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Yuvraj",
+      "service": "Prime Video",
+      "start": "2026-11-27",
+      "whatsapp": "9865257693"
+    },
+    {
+      "accountId": "imp-acct-prime-20261127",
+      "amount": 99,
+      "end": "2026-12-27",
+      "id": "imp-cust-prime-9842746117",
+      "name": "Prime 9842746117",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "9842746117",
+      "service": "Prime Video",
+      "start": "2026-11-27",
+      "whatsapp": "9842746117"
+    },
+    {
+      "accountId": "",
+      "amount": 450,
+      "end": "2027-02-26",
+      "id": "imp-cust-spotify-gaurav-9840266970",
+      "name": "Gaurav",
+      "payment": "eSewa",
+      "plan": "3 Months",
+      "profile": "Account: jeronica2423011998@hotmail.com",
+      "service": "Spotify Premium",
+      "start": "2026-11-26",
+      "whatsapp": "9840266970"
+    },
+    {
+      "accountId": "",
+      "amount": 300,
+      "end": "2026-12-25",
+      "id": "imp-cust-capcut-9849174902",
+      "name": "CapCut 9849174902",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Account: lantas9091@digivo.digital",
+      "service": "CapCut Pro",
+      "start": "2026-11-25",
+      "whatsapp": "9849174902"
+    },
+    {
+      "accountId": "",
+      "amount": 325,
+      "end": "2026-12-17",
+      "id": "imp-cust-capcut-maulikta-9744308454",
+      "name": "Maulikta",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "profile": "Account: astralcondor5n4t8z10@tmailku.com",
+      "service": "CapCut Pro",
+      "start": "2026-11-17",
+      "whatsapp": "9744308454"
+    }
+  ],
+  "emails": [
+    {
+      "email": "diginepal22@outlook.com",
+      "id": "imp-email-diginepal22",
+      "note": "Netflix account login. Billing cycle: 17 Oct to 17 Nov 2026.",
+      "password": "",
+      "type": "Outlook",
+      "usedFor": "Netflix"
+    },
+    {
+      "email": "diginepal2@outlook.com",
+      "id": "imp-email-diginepal2",
+      "note": "Second Netflix account. Own billing date to confirm.",
+      "password": "",
+      "type": "Outlook",
+      "usedFor": "Netflix"
+    },
+    {
+      "email": "diginepalnet@outlook.com",
+      "id": "imp-email-diginepalnet",
+      "note": "Third Netflix account. Own billing date to confirm.",
+      "password": "",
+      "type": "Outlook",
+      "usedFor": "Netflix"
+    }
+  ],
+  "pinHash": "",
+  "sales": [
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-kamal",
+      "customer": "Kamal",
+      "date": "2026-10-17",
+      "id": "imp-sale-kamal",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-resma",
+      "customer": "Resma",
+      "date": "2026-10-17",
+      "id": "imp-sale-resma",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-futureskill",
+      "customer": "Future Skill",
+      "date": "2026-10-17",
+      "id": "imp-sale-futureskill",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-pratk",
+      "customer": "Pratk",
+      "date": "2026-10-17",
+      "id": "imp-sale-pratk",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 350,
+      "autoFrom": "imp-cust-dn1a",
+      "customer": "Digi Nepal 1",
+      "date": "2026-11-13",
+      "id": "imp-sale-dn1a",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 350,
+      "autoFrom": "imp-cust-dn1b",
+      "customer": "Digi Nepal 1 (2nd person)",
+      "date": "2026-11-13",
+      "id": "imp-sale-dn1b",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-dhurandhur",
+      "customer": "Dhurandhur",
+      "date": "2026-11-11",
+      "id": "imp-sale-dhurandhur",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-screenshot",
+      "customer": "Screenshot",
+      "date": "2026-10-31",
+      "id": "imp-sale-screenshot",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 320,
+      "autoFrom": "imp-cust-digitalstore",
+      "customer": "Digital Store",
+      "date": "2026-10-30",
+      "id": "imp-sale-digitalstore",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-abcd",
+      "customer": "Abcd",
+      "date": "2026-10-30",
+      "id": "imp-sale-abcd",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-nikel-net",
+      "customer": "Nikel",
+      "date": "2026-10-27",
+      "id": "imp-sale-nikel-net",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-r-net",
+      "customer": "Profile R",
+      "date": "2026-10-30",
+      "id": "imp-sale-r-net",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 310,
+      "autoFrom": "imp-cust-faishal-net",
+      "customer": "Faishal",
+      "date": "2026-11-12",
+      "id": "imp-sale-faishal-net",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-nusharat-net",
+      "customer": "Nusharat",
+      "date": "2026-11-03",
+      "id": "imp-sale-nusharat-net",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-raunak-phone",
+      "customer": "Raunak",
+      "date": "2026-11-14",
+      "id": "imp-sale-raunak",
+      "payment": "eSewa",
+      "plan": "29 Days",
+      "product": "Netflix"
+    },
+    {
+      "amount": 2880,
+      "autoFrom": "cust-indra-20261116",
+      "customer": "Indra",
+      "date": "2026-11-16",
+      "id": "sale-indra-20261116",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "ChatGPT Plus"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-kamal:ext:renew20261116",
+      "customer": "Kamal",
+      "date": "2026-11-16",
+      "id": "sale-kamal-renew-20261116",
+      "payment": "eSewa",
+      "plan": "1 Month renewal",
+      "product": "Netflix"
+    },
+    {
+      "amount": 99,
+      "autoFrom": "imp-cust-lucifer",
+      "customer": "Lucifer Yesk",
+      "date": "2026-11-19",
+      "id": "imp-sale-lucifer",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Prime Video"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-resma:ext:mwn1pl03mz5bi",
+      "customer": "Resma",
+      "date": "2026-11-19",
+      "id": "mwn1pl03whpm8",
+      "payment": "eSewa",
+      "plan": "1 Month renewal",
+      "product": "Netflix"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-futureskill:ext:mwn1pmkm6ozy0",
+      "customer": "Future Skill",
+      "date": "2026-11-19",
+      "id": "mwn1pmkmihzlo",
+      "payment": "eSewa",
+      "plan": "1 Month renewal",
+      "product": "Netflix"
+    },
+    {
+      "amount": 350,
+      "autoFrom": "imp-cust-spotify-9847371356",
+      "customer": "9847371356",
+      "date": "2026-11-20",
+      "id": "sale-spotify-9847371356-20261120",
+      "payment": "eSewa",
+      "plan": "3 Months",
+      "product": "Spotify Premium"
+    },
+    {
+      "amount": 300,
+      "autoFrom": "imp-cust-prasdihha",
+      "customer": "Prasdihha",
+      "date": "2026-11-20",
+      "id": "sale-spotify-prasdihha-20261120",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Spotify Premium"
+    },
+    {
+      "amount": 1600,
+      "autoFrom": "imp-cust-apeksha",
+      "customer": "Apeksha",
+      "date": "2026-11-22",
+      "id": "sale-spotify-apeksha-20261122",
+      "payment": "eSewa",
+      "plan": "6 Months",
+      "product": "Spotify Premium"
+    },
+    {
+      "amount": 825,
+      "autoFrom": "imp-cust-jeeven",
+      "customer": "Jeeven",
+      "date": "2026-11-22",
+      "id": "sale-spotify-jeeven-20261122",
+      "payment": "eSewa",
+      "plan": "3 Months",
+      "product": "Spotify Premium"
+    },
+    {
+      "amount": 620,
+      "autoFrom": "imp-cust-lazrossi-net",
+      "customer": "Lazrossi",
+      "date": "2026-11-25",
+      "id": "sale-netflix-lazrossi-20261125",
+      "payment": "eSewa",
+      "plan": "2 Months",
+      "product": "Netflix"
+    },
+    {
+      "amount": 250,
+      "autoFrom": "imp-cust-lazrossi-net-2nd",
+      "customer": "Lazrossi (2nd person)",
+      "date": "2026-11-26",
+      "id": "sale-netflix-lazrossi2-20261126",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-nikel-net",
+      "customer": "Nikel",
+      "date": "2026-11-26",
+      "id": "sale-netflix-nikel-renew-20261126",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 300,
+      "autoFrom": "imp-cust-krisa-22",
+      "customer": "Krisa",
+      "date": "2026-11-26",
+      "id": "sale-netflix-krisa-20261126",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 650,
+      "autoFrom": "imp-cust-sastosubs-9817476752",
+      "customer": "One People, Two Profile",
+      "date": "2026-11-28",
+      "id": "sale-netflix-sastosubs-20261128",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 400,
+      "autoFrom": "imp-cust-capcut-9806799926",
+      "customer": "CapCut 9806799926",
+      "date": "2026-11-28",
+      "id": "sale-capcut-20261128",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "CapCut Pro"
+    },
+    {
+      "id": "mwz9ebvuc7q3r",
+      "date": "2026-11-27",
+      "plan": "1 Month renewal",
+      "amount": 325,
+      "payment": "eSewa",
+      "product": "Netflix",
+      "autoFrom": "imp-cust-abcd:ext:mwz9ebvuehr5j",
+      "customer": "Abcd"
+    },
+    {
+      "amount": 300,
+      "autoFrom": "imp-cust-prime-9817329678",
+      "customer": "Prime 9817329678",
+      "date": "2026-11-28",
+      "id": "sale-prime-takbhai-20261128",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Prime Video"
+    },
+    {
+      "amount": 350,
+      "autoFrom": "imp-cust-prime-9742936255",
+      "customer": "Prime 9742936255",
+      "date": "2026-11-27",
+      "id": "sale-prime-20261127",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Prime Video"
+    },
+    {
+      "amount": 399,
+      "autoFrom": "imp-cust-spotify-9709204009",
+      "customer": "Spotify 9709204009",
+      "date": "2026-11-27",
+      "id": "sale-spotify-9709204009-20261127",
+      "payment": "eSewa",
+      "plan": "3 Months",
+      "product": "Spotify Premium"
+    },
+    {
+      "amount": 280,
+      "autoFrom": "imp-cust-capcut-9825950221",
+      "customer": "Paribinash Shrestha",
+      "date": "2026-11-26",
+      "id": "sale-capcut-9825950221-20261126",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "CapCut Pro"
+    },
+    {
+      "amount": 300,
+      "autoFrom": "imp-cust-capcut-9709430916",
+      "customer": "CapCut 9709430916",
+      "date": "2026-11-24",
+      "id": "sale-capcut-9709430916-20261124",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "CapCut Pro"
+    },
+    {
+      "amount": 300,
+      "autoFrom": "imp-cust-spotify-9716611820",
+      "customer": "Spotify 9716611820",
+      "date": "2026-11-23",
+      "id": "sale-spotify-9716611820-20261123",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Spotify Premium"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-capcut-9714602883",
+      "customer": "CapCut 9714602883",
+      "date": "2026-11-23",
+      "id": "sale-capcut-9714602883-20261123",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "CapCut Pro"
+    },
+    {
+      "amount": 350,
+      "autoFrom": "imp-cust-diwas",
+      "customer": "Diwas Singh Thakuri",
+      "date": "2026-11-23",
+      "id": "sale-netflix-diwas-20261123",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 300,
+      "autoFrom": "imp-cust-capcut-9747237424",
+      "customer": "CapCut 9747237424",
+      "date": "2026-11-19",
+      "id": "sale-capcut-9747237424-20261119",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "CapCut Pro"
+    },
+    {
+      "amount": 99,
+      "autoFrom": "imp-cust-prime-9869036907",
+      "customer": "Prime 9869036907",
+      "date": "2026-11-29",
+      "id": "sale-prime-nikel-20261129",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Prime Video"
+    },
+    {
+      "id": "mx1xwtk29m9po",
+      "date": "2026-11-29",
+      "plan": "1 Month renewal",
+      "amount": 350,
+      "payment": "eSewa",
+      "product": "Netflix",
+      "autoFrom": "imp-cust-r-net:ext:mx1xwtk2sd68x",
+      "customer": "Profile R"
+    },
+    {
+      "amount": 300,
+      "autoFrom": "imp-cust-spotify-9849927611",
+      "customer": "Spotify 9849927611",
+      "date": "2026-12-02",
+      "id": "sale-spotify-9849927611-20261202",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Spotify Premium"
+    },
+    {
+      "amount": 300,
+      "autoFrom": "imp-cust-sastosubs-9800910080",
+      "customer": "Netflix 9800910080",
+      "date": "2026-12-02",
+      "id": "sale-netflix-9800910080-20261202",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 350,
+      "autoFrom": "imp-cust-capcut-9709996712",
+      "customer": "DS Photographer",
+      "date": "2026-12-02",
+      "id": "sale-capcut-9709996712-20261202",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "CapCut Pro"
+    },
+    {
+      "amount": 99,
+      "autoFrom": "imp-cust-prime-9827758589",
+      "customer": "Prime 9827758589",
+      "date": "2026-12-02",
+      "id": "sale-prime-9827758589-20261202",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Prime Video"
+    },
+    {
+      "amount": 400,
+      "autoFrom": "",
+      "customer": "Muse 9820756693",
+      "date": "2026-12-02",
+      "id": "sale-claude-9820756693-20261202",
+      "payment": "eSewa",
+      "plan": "2B Tokens",
+      "product": "Muse AI"
+    },
+    {
+      "amount": 1600,
+      "autoFrom": "imp-cust-prasdihha",
+      "customer": "Prasdihha",
+      "date": "2026-11-30",
+      "id": "sale-spotify-prasdihha-6m-20261130",
+      "payment": "eSewa",
+      "plan": "6 Months",
+      "product": "Spotify Premium"
+    },
+    {
+      "amount": 350,
+      "autoFrom": "imp-cust-sasto-nikel-9869036907",
+      "customer": "Nikel Bajracharya",
+      "date": "2026-12-02",
+      "id": "sale-netflix-sasto-nikel-20261202",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Netflix"
+    },
+    {
+      "amount": 270,
+      "autoFrom": "",
+      "customer": "Sujan",
+      "date": "2026-12-02",
+      "id": "sale-prime-jigneshbhai-20261202",
+      "payment": "Pending",
+      "plan": "6 Months",
+      "product": "Prime Video"
+    },
+    {
+      "amount": 290,
+      "autoFrom": "imp-cust-capcut-9829618200",
+      "customer": "CapCut 9829618200",
+      "date": "2026-11-29",
+      "id": "sale-capcut-9829618200-20261129",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "CapCut Pro"
+    },
+    {
+      "amount": 99,
+      "autoFrom": "imp-cust-prime-9709204009",
+      "customer": "Prime 9709204009",
+      "date": "2026-11-27",
+      "id": "sale-prime-9709204009-20261127",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Prime Video"
+    },
+    {
+      "amount": 99,
+      "autoFrom": "imp-cust-prime-yuvraj-9865257693",
+      "customer": "Yuvraj Varma",
+      "date": "2026-11-27",
+      "id": "sale-prime-yuvraj-20261127",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Prime Video"
+    },
+    {
+      "amount": 99,
+      "autoFrom": "imp-cust-prime-9842746117",
+      "customer": "Prime 9842746117",
+      "date": "2026-11-27",
+      "id": "sale-prime-9842746117-20261127",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "Prime Video"
+    },
+    {
+      "amount": 410,
+      "autoFrom": "",
+      "customer": "Keshav Adhikari",
+      "date": "2026-12-02",
+      "id": "sale-fbfollowers-keshav-20261202",
+      "payment": "eSewa",
+      "plan": "Followers",
+      "product": "Facebook Followers"
+    },
+    {
+      "amount": 450,
+      "autoFrom": "imp-cust-spotify-gaurav-9840266970",
+      "customer": "Gaurav",
+      "date": "2026-11-26",
+      "id": "sale-spotify-gaurav-20261126",
+      "payment": "eSewa",
+      "plan": "3 Months",
+      "product": "Spotify Premium"
+    },
+    {
+      "amount": 300,
+      "autoFrom": "imp-cust-capcut-9849174902",
+      "customer": "CapCut 9849174902",
+      "date": "2026-11-25",
+      "id": "sale-capcut-9849174902-20261125",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "CapCut Pro"
+    },
+    {
+      "amount": 325,
+      "autoFrom": "imp-cust-capcut-maulikta-9744308454",
+      "customer": "Maulikta",
+      "date": "2026-11-17",
+      "id": "sale-capcut-maulikta-20261117",
+      "payment": "eSewa",
+      "plan": "1 Month",
+      "product": "CapCut Pro"
+    }
+  ],
+  "spends": [
+    {
+      "amount": 2537.5,
+      "category": "Account Purchase",
+      "date": "2026-11-16",
+      "id": "spend-indra-20261116",
+      "item": "ChatGPT Plus purchase for Indra ($14.5 x 175)",
+      "product": "ChatGPT Plus",
+      "supplier": ""
+    },
+    {
+      "amount": 214,
+      "category": "Account Purchase",
+      "date": "2026-11-16",
+      "id": "spend-kamal-renew-20261116",
+      "item": "Netflix renewal cost - Kamal (diginepal22)",
+      "product": "Netflix",
+      "supplier": ""
+    },
+    {
+      "amount": 864.2,
+      "autoFrom": "imp-acct-spotify-1",
+      "category": "Account Purchase",
+      "date": "2026-11-20",
+      "id": "spend-spotify-acct-20261120",
+      "item": "Spotify Premium account purchase ($5.8 x 149) - 5 profiles",
+      "product": "Spotify Premium",
+      "supplier": ""
+    },
+    {
+      "amount": 261,
+      "category": "Account Purchase",
+      "date": "2026-11-28",
+      "id": "spend-capcut-20261128",
+      "item": "CapCut Pro account purchase for 9806799926 (1.45 USDT x 180)",
+      "product": "CapCut Pro",
+      "supplier": ""
+    },
+    {
+      "amount": 180,
+      "autoFrom": "imp-acct-prime-takbhai",
+      "category": "Account Purchase",
+      "date": "2026-11-28",
+      "id": "spend-prime-takbhai-20261128",
+      "item": "Prime Video account purchase takbhai2988@outlook.com ($1 x 180) - full account, 6 months",
+      "product": "Prime Video",
+      "supplier": ""
+    },
+    {
+      "amount": 180,
+      "autoFrom": "imp-acct-prime-20261127",
+      "category": "Account Purchase",
+      "date": "2026-11-27",
+      "id": "spend-prime-20261127",
+      "item": "Prime Video account purchase b5bwhx176@outlook.com ($1 x 180) - full account, 6 months, bought 27 Nov",
+      "product": "Prime Video",
+      "supplier": ""
+    },
+    {
+      "amount": 180,
+      "category": "Account Purchase",
+      "date": "2026-11-27",
+      "id": "spend-spotify-20261127",
+      "item": "Spotify Premium 3 Months pre-activated account purchase ($1 x 180) for 9709204009 - with warranty",
+      "product": "Spotify Premium",
+      "supplier": ""
+    },
+    {
+      "amount": 255,
+      "category": "Account Purchase",
+      "date": "2026-11-26",
+      "id": "spend-capcut-20261126",
+      "item": "CapCut Pro Team 1 Month purchase (Rs 255) for Paribinash Shrestha 9825950221",
+      "product": "CapCut Pro",
+      "supplier": ""
+    },
+    {
+      "amount": 216,
+      "category": "Account Purchase",
+      "date": "2026-11-24",
+      "id": "spend-capcut-20261124",
+      "item": "CapCut Pro 1 Month purchase ($1.2 x 180 = Rs 216) for 9709430916",
+      "product": "CapCut Pro",
+      "supplier": ""
+    },
+    {
+      "amount": 198,
+      "category": "Account Purchase",
+      "date": "2026-11-23",
+      "id": "spend-capcut-20261123",
+      "item": "CapCut Pro 1 Month purchase ($1.1 x 180 = Rs 198) for 9714602883",
+      "product": "CapCut Pro",
+      "supplier": ""
+    },
+    {
+      "amount": 216,
+      "category": "Account Purchase",
+      "date": "2026-11-19",
+      "id": "spend-capcut-20261119",
+      "item": "CapCut Pro 1 Month purchase ($1.2 x 180 = Rs 216) for 9747237424",
+      "product": "CapCut Pro",
+      "supplier": ""
+    },
+    {
+      "amount": 270,
+      "category": "Account Purchase",
+      "date": "2026-12-02",
+      "id": "spend-capcut-9709996712-20261202",
+      "item": "CapCut Pro purchase for DS Photographer ($1.5 x 180) - supplier order #28990",
+      "product": "CapCut Pro",
+      "supplier": ""
+    },
+    {
+      "amount": 180,
+      "category": "Account Purchase",
+      "date": "2026-12-02",
+      "id": "spend-prime-jigneshbhai-20261202",
+      "item": "Prime Video account purchase jigneshbhai2759@outlook.com ($1 x 180) - full account, 6 months",
+      "product": "Prime Video",
+      "supplier": ""
+    },
+    {
+      "amount": 261,
+      "category": "Account Purchase",
+      "date": "2026-11-29",
+      "id": "spend-capcut-9829618200-20261129",
+      "item": "CapCut Pro purchase for 9829618200 ($1.45 x 180)",
+      "product": "CapCut Pro",
+      "supplier": ""
+    },
+    {
+      "amount": 180,
+      "autoFrom": "imp-acct-prime-b4kwyh529",
+      "category": "Account Purchase",
+      "date": "2026-11-27",
+      "id": "spend-prime-b4kwyh529-20261127",
+      "item": "Prime Video account purchase b4kwyh529@outlook.com ($1 x 180) - full account, 6 months, bought 27 Nov",
+      "product": "Prime Video",
+      "supplier": ""
+    },
+    {
+      "amount": 200,
+      "category": "Service Cost",
+      "date": "2026-12-02",
+      "id": "spend-fbfollowers-keshav-20261202",
+      "item": "Facebook followers cost for Keshav Adhikari 9766274260",
+      "product": "Facebook Followers",
+      "supplier": ""
+    },
+    {
+      "amount": 180,
+      "category": "Account Purchase",
+      "date": "2026-11-26",
+      "id": "spend-spotify-gaurav-20261126",
+      "item": "Spotify Premium 3M ready account cost $1 (jeronica2423011998@hotmail.com)",
+      "product": "Spotify Premium",
+      "supplier": ""
+    },
+    {
+      "amount": 243,
+      "category": "Account Purchase",
+      "date": "2026-11-25",
+      "id": "spend-capcut-9849174902-20261125",
+      "item": "CapCut Pro 1 Month cost $1.35, supplier order #11952 (lantas9091@digivo.digital)",
+      "product": "CapCut Pro",
+      "supplier": ""
+    },
+    {
+      "amount": 216,
+      "category": "Account Purchase",
+      "date": "2026-11-17",
+      "id": "spend-capcut-maulikta-20261117",
+      "item": "CapCut Pro 1 Month cost $1.2, supplier order #11695 (astralcondor5n4t8z10@tmailku.com)",
+      "product": "CapCut Pro",
+      "supplier": ""
+    }
+  ]
+};
+try {
+  var _savedBook = null;
+  try { _savedBook = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); } catch (e) {}
+  var _bookEmpty = !_savedBook || ['accounts', 'customers', 'sales'].every(function (k) { return !Array.isArray(_savedBook[k]) || _savedBook[k].length === 0; });
+  if (_bookEmpty) {
+    var _seed = JSON.parse(JSON.stringify(PREVIEW_SEED));
+    if (_savedBook && _savedBook.pinHash) _seed.pinHash = _savedBook.pinHash; /* keep a PIN he already set in this preview */
+    localStorage.setItem(LS_KEY, JSON.stringify(_seed));
+  }
+} catch (e) {}
+
 var DB = load();
 function save() { localStorage.setItem(LS_KEY, JSON.stringify(DB)); schedulePush(); }
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
@@ -160,23 +1722,100 @@ function accountGlance(a) {
   });
   return { active: active, total: cs.length, next: next, nextDl: nextDl };
 }
+/* ================= Phase 4: allocated-cost profit engine =================
+   Owner rule (Master Prompt Phase 4, ordered 2026-12-02): customer profit =
+   price - allocated cost. The head account's cost is counted ONCE: spread
+   over the account's own validity (purchase -> expiry) and divided by its
+   slots, giving a per-profile MONTHLY cost. A customer is charged that
+   monthly cost x their plan months, split between the customers sharing
+   one profile (owner rule 2026-11-28: one profile carries one cost, split
+   between its sharers - never one full cost per person). If no cost is
+   recorded, profit is NOT confirmed - never shown as a fake number. */
+function acctValidityMonths(a) {
+  if (!a || !a.purchase || !a.expiry) return 1;
+  var n = 0;
+  while (n < 120 && addMonths(a.purchase, n + 1) <= a.expiry) n++;
+  return Math.max(1, n);
+}
+function acctMonthlyCost(a) {
+  if (!a || accountCostMissing(a)) return null;
+  return (parseFloat(a.cost) || 0) / acctValidityMonths(a);
+}
+function profileMonthCost(a) {
+  var mc = acctMonthlyCost(a); if (mc === null) return null;
+  var divisor = parseInt(a.slots, 10) || accountCustomers(a.id).length || 1;
+  return mc / divisor;
+}
+function profileSharers(c) {
+  if (!c || !c.accountId) return 1;
+  var key = (c.profile || '').trim().toLowerCase();
+  if (!key) return 1;
+  return accountCustomers(c.accountId).filter(function (x) { return (x.profile || '').trim().toLowerCase() === key; }).length || 1;
+}
 function allocatedCost(c) {
   if (!c || !c.accountId) return null;
-  var a = acctById(c.accountId); if (!a || accountCostMissing(a)) return null;
-  var divisor = parseInt(a.slots, 10) || accountCustomers(a.id).length || 1;
-  var profileCost = (parseFloat(a.cost) || 0) / divisor;
-  /* Owner rule (2026-11-28): ONE profile carries ONE cost, however many people
-     share it. The profile cost is split between the customers sharing that
-     profile, so their combined profit = (sale 1 + sale 2) − one profile cost —
-     the cost is never counted once per person. A customer with no profile
-     recorded keeps the full profile cost, exactly as before. */
-  var key = (c.profile || '').trim().toLowerCase();
-  if (!key) return profileCost;
-  var sharers = accountCustomers(a.id).filter(function (x) { return (x.profile || '').trim().toLowerCase() === key; }).length || 1;
-  return profileCost / sharers;
+  var a = acctById(c.accountId); if (!a) return null;
+  var pm = profileMonthCost(a); if (pm === null) return null;
+  /* Phase 4: per-profile MONTHLY cost x plan months, split between sharers.
+     (Before Phase 4 this charged the account's whole validity cost against
+     every plan, however long or short it ran - e.g. a 6-month Prime account
+     cost was charged in full to a 1-month profile sale.) */
+  return pm * planMonths(c.plan) / profileSharers(c);
 }
 function customerProfit(c) { var ac = allocatedCost(c); if (ac === null) return null; return (parseFloat(c.amount) || 0) - ac; }
 function anyMissingCost() { return DB.accounts.some(function (a) { return accountCostMissing(a) && accountCustomers(a.id).length > 0; }); }
+/* Reports are built from SALES (the financial truth): every sale is a
+   "stream" whose income and allocated cost spread over its plan months in
+   the Monthly view, and whose full allocated cost is attributed to its
+   sale period in the Daily / Product views. Spends that mirror an account
+   purchase (autoFrom = account id) are the allocation SOURCE and are never
+   counted a second time; a spend linked to a non-account sale (the
+   supplier cost of one CapCut / ChatGPT / pre-activated sale, matched by
+   the WhatsApp number or customer name in its note, else by product +
+   date) attaches to that sale; any remaining spend is an unlinked cost,
+   charged to its own month. */
+function saleCustomer(s) {
+  if (!s || !s.autoFrom) return null;
+  var cid = String(s.autoFrom).split(':ext:')[0];
+  return DB.customers.find(function (c) { return c.id === cid; }) || null;
+}
+function profitStreams() {
+  var matched = {}; /* spendId -> true */
+  var direct = DB.spends.filter(function (sp) { return !sp.autoFrom; });
+  function matchSpend(sale, cust) {
+    var tokens = [];
+    if (cust && cust.whatsapp) tokens.push(String(cust.whatsapp));
+    [sale.customer, cust && cust.name].forEach(function (nm) { if (nm && String(nm).length >= 3) tokens.push(String(nm).toLowerCase()); });
+    var cands = direct.filter(function (sp) { return !matched[sp.id] && (sp.product || '') === (sale.product || ''); });
+    var i, t, item;
+    for (i = 0; i < cands.length; i++) {
+      item = (cands[i].item || '').toLowerCase();
+      for (t = 0; t < tokens.length; t++) { if (item.indexOf(tokens[t]) !== -1) { matched[cands[i].id] = 1; return cands[i]; } }
+    }
+    for (i = 0; i < cands.length; i++) { if (cands[i].date === sale.date) { matched[cands[i].id] = 1; return cands[i]; } }
+    return null;
+  }
+  var sorted = DB.sales.slice().sort(function (a, b) { return String(a.date || '').localeCompare(String(b.date || '')); });
+  var streams = sorted.map(function (s) {
+    var cust = saleCustomer(s);
+    var months = planMonths(s.plan);
+    var cost = null;
+    if (cust && cust.accountId) {
+      var a = acctById(cust.accountId);
+      var pm = a ? profileMonthCost(a) : null;
+      if (pm !== null) cost = pm * months / profileSharers(cust);
+    } else {
+      var sp = matchSpend(s, cust);
+      if (sp) cost = parseFloat(sp.amount) || 0;
+    }
+    return { sale: s, cust: cust, months: months, amount: parseFloat(s.amount) || 0, cost: cost, missing: cost === null };
+  });
+  var unlinked = direct.filter(function (sp) { return !matched[sp.id]; });
+  return { streams: streams, unlinked: unlinked };
+}
+function customerStreams(custId, P) {
+  return P.streams.filter(function (st) { return st.cust && st.cust.id === custId; });
+}
 function businessTotals(fromFn) {
   var rev = DB.sales.filter(fromFn).reduce(function (t, s) { return t + (parseFloat(s.amount) || 0); }, 0);
   var exp = DB.spends.filter(fromFn).reduce(function (t, s) { return t + (parseFloat(s.amount) || 0); }, 0);
@@ -783,64 +2422,71 @@ function inPeriod(s) {
 }
 function renderReports() {
   if (!$('report-stats')) return;
-  var sales = DB.sales.filter(function (s) { return inPeriod(s.date); });
-  var spends = DB.spends.filter(function (s) { return inPeriod(s.date); });
-  var tot = sales.reduce(function (a, s) { return a + (parseFloat(s.amount) || 0); }, 0);
-  var xTot = spends.reduce(function (a, s) { return a + (parseFloat(s.amount) || 0); }, 0);
+  /* Phase 4: every figure below comes from profitStreams() - sales with
+     their allocated cost attached. A period/product/month/customer whose
+     cost is missing shows "Cost missing - profit not confirmed" instead of
+     a profit number (Master Prompt Phase 4 rule). */
+  var P = profitStreams();
+  var sel = P.streams.filter(function (st) { return inPeriod(st.sale.date); });
+  var tot = sel.reduce(function (a, st) { return a + st.amount; }, 0);
+  var cTot = sel.reduce(function (a, st) { return a + (st.missing ? 0 : st.cost); }, 0);
+  var unSel = P.unlinked.filter(function (sp) { return inPeriod(sp.date); });
+  var unTot = unSel.reduce(function (a, sp) { return a + (parseFloat(sp.amount) || 0); }, 0);
+  var missN = sel.filter(function (st) { return st.missing; }).length;
+  var profit = tot - cTot - unTot;
   var stats = [
-    { n: String(sales.length), l: 'Orders', c: '' },
+    { n: String(sel.length), l: 'Orders', c: '' },
     { n: num(tot), l: 'Sales', c: 'green' },
-    { n: num(xTot), l: 'Spends', c: 'red' },
-    { n: num(tot - xTot), l: 'Profit', c: tot - xTot >= 0 ? 'green' : 'red' }
+    { n: num(Math.round(cTot + unTot)), l: 'Costs (allocated)', c: 'red' },
+    missN ? { n: '\u26a0\ufe0f', l: 'Profit - cost missing', c: 'red' } : { n: num(Math.round(profit)), l: 'Profit', c: profit >= 0 ? 'green' : 'red' }
   ];
-  $('report-stats').innerHTML = stats.map(function (s) { return '<div class="stat"><div class="num ' + s.c + '">' + s.n + '</div><div class="lbl">' + s.l + '</div></div>'; }).join('');
+  $('report-stats').innerHTML = stats.map(function (s) { return '<div class="stat"><div class="num ' + s.c + '">' + s.n + '</div><div class="lbl">' + s.l + '</div></div>'; }).join('') +
+    (missN ? '<div class="tip" style="grid-column:1/-1;margin-top:0">\u26a0\ufe0f Cost missing for ' + missN + ' sale' + (missN > 1 ? 's' : '') + ' in this period - profit not confirmed for those.</div>' : '');
 
   var byDay = {};
-  sales.forEach(function (s) { var d = s.date || '—'; (byDay[d] = byDay[d] || []).push(s); });
+  sel.forEach(function (st) { var d = st.sale.date || '\u2014'; (byDay[d] = byDay[d] || []).push(st); });
   var days = Object.keys(byDay).sort().reverse();
   $('report-daily').innerHTML = days.length ? days.map(function (d) {
-    var rows = byDay[d].slice().sort(function (a, b) { return String(a.customer || '').localeCompare(String(b.customer || '')); });
-    var dTot = rows.reduce(function (a, s) { return a + (parseFloat(s.amount) || 0); }, 0);
-    return '<div class="card"><div class="money-row"><div><div class="svc">🗓️ ' + esc(fmtDate(d)) + '</div><div class="sub">' + rows.length + ' order' + (rows.length > 1 ? 's' : '') + '</div></div><div class="amt-in">' + num(dTot) + '</div></div>' +
-      rows.map(function (s) { return '<div class="sub rpt-line">' + esc(s.customer || '—') + ' · ' + esc(s.product || '') + (s.plan ? ' (' + esc(s.plan) + ')' : '') + (s.payment ? ' · ' + esc(s.payment) : '') + ' — <b>' + num(s.amount) + '</b></div>'; }).join('') + '</div>';
+    var rows = byDay[d].slice().sort(function (a, b) { return String(a.sale.customer || '').localeCompare(String(b.sale.customer || '')); });
+    var dTot = rows.reduce(function (a, st) { return a + st.amount; }, 0);
+    var dCost = rows.reduce(function (a, st) { return a + (st.missing ? 0 : st.cost); }, 0);
+    var dMiss = rows.some(function (st) { return st.missing; });
+    var dUn = P.unlinked.filter(function (sp) { return sp.date === d; }).reduce(function (a, sp) { return a + (parseFloat(sp.amount) || 0); }, 0);
+    var dProfit = dTot - dCost - dUn;
+    return '<div class="card"><div class="money-row"><div><div class="svc">\ud83d\uddd3\ufe0f ' + esc(fmtDate(d)) + '</div><div class="sub">' + rows.length + ' order' + (rows.length > 1 ? 's' : '') + ' \u00b7 Sales ' + num(dTot) + ' \u00b7 Cost ' + num(Math.round(dCost + dUn)) + '</div></div><div class="' + (dMiss ? 'amt-out' : (dProfit >= 0 ? 'amt-in' : 'amt-out')) + '">' + (dMiss ? 'cost missing' : ((dProfit >= 0 ? '+' : '\u2212') + num(Math.round(Math.abs(dProfit))))) + '</div></div>' +
+      rows.map(function (st) { var s = st.sale; return '<div class="sub rpt-line">' + esc(s.customer || '\u2014') + ' \u00b7 ' + esc(s.product || '') + (s.plan ? ' (' + esc(s.plan) + ')' : '') + (s.payment ? ' \u00b7 ' + esc(s.payment) : '') + ' \u2014 <b>' + num(st.amount) + '</b>' + (st.missing ? ' \u00b7 <span style="color:var(--yellow)">cost missing - profit not confirmed</span>' : ' \u00b7 profit <b>' + num(Math.round(st.amount - st.cost)) + '</b>') + '</div>'; }).join('') + '</div>';
   }).join('') : '<div class="empty">No sales in this period.</div>';
 
   var byProd = {};
-  sales.forEach(function (s) { var k = s.product || 'Other'; byProd[k] = byProd[k] || { n: 0, sales: 0, cost: 0 }; byProd[k].n++; byProd[k].sales += parseFloat(s.amount) || 0; });
-  spends.forEach(function (s) { var k = s.product || 'Other spends'; byProd[k] = byProd[k] || { n: 0, sales: 0, cost: 0 }; byProd[k].cost += parseFloat(s.amount) || 0; });
-  var pkeys = Object.keys(byProd).sort(function (a, b) { return (byProd[b].sales - byProd[b].cost) - (byProd[a].sales - byProd[a].cost); });
+  sel.forEach(function (st) { var k = st.sale.product || 'Other'; byProd[k] = byProd[k] || { n: 0, sales: 0, cost: 0, other: 0, missing: false }; byProd[k].n++; byProd[k].sales += st.amount; if (st.missing) byProd[k].missing = true; else byProd[k].cost += st.cost; });
+  unSel.forEach(function (sp) { var k = sp.product || 'Other spends'; byProd[k] = byProd[k] || { n: 0, sales: 0, cost: 0, other: 0, missing: false }; byProd[k].other += parseFloat(sp.amount) || 0; });
+  var pkeys = Object.keys(byProd).sort(function (a, b) { return (byProd[b].sales - byProd[b].cost - byProd[b].other) - (byProd[a].sales - byProd[a].cost - byProd[a].other); });
   $('report-products').innerHTML = pkeys.length ? pkeys.map(function (k) {
-    var p = byProd[k]; var pl = p.sales - p.cost;
-    return '<div class="card"><div class="money-row"><div><div class="svc">' + esc(k) + '</div><div class="sub">' + p.n + ' order' + (p.n > 1 ? 's' : '') + ' · Sales ' + num(p.sales) + ' · Own cost ' + num(p.cost) + '</div></div><div class="' + (pl >= 0 ? 'amt-in' : 'amt-out') + '">' + (pl >= 0 ? '+' : '−') + num(Math.abs(pl)) + '</div></div></div>';
+    var p = byProd[k]; var pl = p.sales - p.cost - p.other;
+    return '<div class="card"><div class="money-row"><div><div class="svc">' + esc(k) + '</div><div class="sub">' + p.n + ' order' + (p.n > 1 ? 's' : '') + ' \u00b7 Sales ' + num(p.sales) + ' \u00b7 Cost ' + num(Math.round(p.cost)) + (p.other ? ' \u00b7 Other costs ' + num(Math.round(p.other)) + ' (not linked to a sale)' : '') + '</div></div><div class="' + (p.missing ? 'amt-out' : (pl >= 0 ? 'amt-in' : 'amt-out')) + '">' + (p.missing ? 'cost missing' : ((pl >= 0 ? '+' : '\u2212') + num(Math.round(Math.abs(pl))))) + '</div></div>' + (p.missing ? '<div class="sub" style="color:var(--yellow)">\u26a0\ufe0f Cost missing - profit not confirmed</div>' : '') + '</div>';
   }).join('') : '<div class="empty">No product activity in this period.</div>';
 
-  var inc = {}, cst = {};
-  DB.customers.filter(function (c) { return !c.cancelled; }).forEach(function (c) {
-    var amt = parseFloat(c.amount) || 0; if (amt <= 0 || !c.start) return;
-    var pm = planMonths(c.plan); var sy = parseInt(c.start.slice(0, 4), 10), sm = parseInt(c.start.slice(5, 7), 10);
-    for (var i = 0; i < pm; i++) { var k = addMonthKey(sy, sm, i); inc[k] = (inc[k] || 0) + amt / pm; }
+  var inc = {}, cst = {}, missM = {};
+  P.streams.forEach(function (st) {
+    if (!st.sale.date) return;
+    var sy = parseInt(st.sale.date.slice(0, 4), 10), sm = parseInt(st.sale.date.slice(5, 7), 10);
+    for (var i = 0; i < st.months; i++) {
+      var k = addMonthKey(sy, sm, i);
+      inc[k] = (inc[k] || 0) + st.amount / st.months;
+      if (st.missing) missM[k] = true; else cst[k] = (cst[k] || 0) + st.cost / st.months;
+    }
   });
-  var acctById = {}; DB.accounts.forEach(function (a) { acctById[a.id] = a; });
-  DB.spends.forEach(function (s) {
-    var amt = parseFloat(s.amount) || 0; if (amt <= 0) return;
-    var a = s.autoFrom ? acctById[s.autoFrom] : null;
-    if (a && a.purchase && a.expiry) {
-      var py = parseInt(a.purchase.slice(0, 4), 10), pmn = parseInt(a.purchase.slice(5, 7), 10);
-      var ey = parseInt(a.expiry.slice(0, 4), 10), em = parseInt(a.expiry.slice(5, 7), 10);
-      var months = Math.max(1, (ey - py) * 12 + (em - pmn));
-      for (var i = 0; i < months; i++) { var k2 = addMonthKey(py, pmn, i); cst[k2] = (cst[k2] || 0) + amt / months; }
-    } else if (s.date) { var k3 = s.date.slice(0, 7); cst[k3] = (cst[k3] || 0) + amt; }
-  });
+  P.unlinked.forEach(function (sp) { if (sp.date) { var k = sp.date.slice(0, 7); cst[k] = (cst[k] || 0) + (parseFloat(sp.amount) || 0); } });
   var mkeys = Object.keys(inc).concat(Object.keys(cst)).filter(function (v, i, arr) { return arr.indexOf(v) === i; }).sort().reverse().slice(0, 8);
   $('report-monthly').innerHTML = mkeys.length ? mkeys.map(function (k) {
-    var i2 = inc[k] || 0, c2 = cst[k] || 0, pl = i2 - c2;
-    return '<div class="card"><div class="money-row"><div><div class="svc">' + esc(monthLabel(k)) + '</div><div class="sub">Income ' + num(Math.round(i2)) + ' · Cost ' + num(Math.round(c2)) + '</div></div><div class="' + (pl >= 0 ? 'amt-in' : 'amt-out') + '">' + (pl >= 0 ? '+' : '−') + num(Math.round(Math.abs(pl))) + '</div></div></div>';
+    var i2 = inc[k] || 0, c2 = cst[k] || 0, pl = i2 - c2, miss = !!missM[k];
+    return '<div class="card"><div class="money-row"><div><div class="svc">' + esc(monthLabel(k)) + '</div><div class="sub">Income ' + num(Math.round(i2)) + ' \u00b7 Cost ' + num(Math.round(c2)) + '</div></div><div class="' + (miss ? 'amt-out' : (pl >= 0 ? 'amt-in' : 'amt-out')) + '">' + (miss ? 'cost missing' : ((pl >= 0 ? '+' : '\u2212') + num(Math.round(Math.abs(pl))))) + '</div></div>' + (miss ? '<div class="sub" style="color:var(--yellow)">\u26a0\ufe0f Cost missing - profit not confirmed</div>' : '') + '</div>';
   }).join('') : '<div class="empty">No monthly data yet.</div>';
 
   var outEl = $('report-outstanding');
   if (outEl) {
     var pp = pendingPayments();
-    outEl.innerHTML = pp.length ? pp.map(function (o) { return '<div class="card"><div class="money-row"><div><div class="svc">' + esc(o.ref || 'Order') + ' · ' + esc(o.customerName || '') + '</div><div class="sub">' + esc(o.product || '') + ' · ' + fmtDate(o.date) + ' · ' + orderPayStatus(o) + '</div></div><div class="amt-out">' + num(orderOutstanding(o)) + ' due</div></div></div>'; }).join('') : '<div class="empty">✅ No outstanding payments</div>';
+    outEl.innerHTML = pp.length ? pp.map(function (o) { return '<div class="card"><div class="money-row"><div><div class="svc">' + esc(o.ref || 'Order') + ' \u00b7 ' + esc(o.customerName || '') + '</div><div class="sub">' + esc(o.product || '') + ' \u00b7 ' + fmtDate(o.date) + ' \u00b7 ' + orderPayStatus(o) + '</div></div><div class="amt-out">' + num(orderOutstanding(o)) + ' due</div></div></div>'; }).join('') : '<div class="empty">\u2705 No outstanding payments</div>';
   }
   var q = reportQuery.trim().toLowerCase();
   var groups = {};
@@ -857,11 +2503,21 @@ function renderReports() {
     var list = groups[k].slice().sort(function (a, b) { return String(a.end || '').localeCompare(String(b.end || '')); });
     var gTot = list.reduce(function (a, c) { return a + (parseFloat(c.amount) || 0); }, 0);
     var gMo = list.reduce(function (a, c) { return a + (parseFloat(c.amount) || 0) / planMonths(c.plan); }, 0);
-    return '<div class="card"><div class="money-row"><div><div class="svc">' + esc(k) + '</div><div class="sub">' + list.length + ' customer' + (list.length > 1 ? 's' : '') + ' · ' + num(gTot) + ' · ' + num(Math.round(gMo * 100) / 100) + '/month</div></div></div>' +
+    return '<div class="card"><div class="money-row"><div><div class="svc">' + esc(k) + '</div><div class="sub">' + list.length + ' customer' + (list.length > 1 ? 's' : '') + ' \u00b7 ' + num(gTot) + ' \u00b7 ' + num(Math.round(gMo * 100) / 100) + '/month</div></div></div>' +
       list.map(function (c) {
         var dl = daysLeft(c.end);
         var mo = (parseFloat(c.amount) || 0) / planMonths(c.plan);
-        return '<div class="sub rpt-line">' + esc(c.name || '—') + (c.plan ? ' · ' + esc(c.plan) : '') + (c.whatsapp ? ' · ' + esc(c.whatsapp) : '') + ' · till ' + fmtDate(c.end) + (dl !== null ? ' (' + (dl < 0 ? 'expired' : dl + 'd left') + ')' : '') + ' · ≈ ' + num(Math.round(mo * 100) / 100) + '/mo — <b>' + num(c.amount) + '</b></div>';
+        var sts = customerStreams(c.id, P);
+        var rev = 0, cost = 0, miss = false;
+        if (sts.length) {
+          sts.forEach(function (st) { rev += st.amount; if (st.missing) miss = true; else cost += st.cost; });
+        } else {
+          rev = parseFloat(c.amount) || 0;
+          var ac = allocatedCost(c);
+          if (ac === null) miss = rev > 0; else cost = ac;
+        }
+        var prof = rev - cost;
+        return '<div class="sub rpt-line">' + esc(c.name || '\u2014') + (c.plan ? ' \u00b7 ' + esc(c.plan) : '') + (c.whatsapp ? ' \u00b7 ' + esc(c.whatsapp) : '') + ' \u00b7 till ' + fmtDate(c.end) + (dl !== null ? ' (' + (dl < 0 ? 'expired' : dl + 'd left') + ')' : '') + ' \u00b7 \u2248 ' + num(Math.round(mo * 100) / 100) + '/mo \u2014 <b>' + num(c.amount) + '</b>' + (miss ? ' \u00b7 <span style="color:var(--yellow)">cost missing - profit not confirmed</span>' : ' \u00b7 profit <b>' + num(Math.round(prof)) + '</b>') + '</div>';
       }).join('') + '</div>';
   }).join('') : '<div class="empty">No customers match.</div>';
 }
