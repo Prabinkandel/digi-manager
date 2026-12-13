@@ -182,6 +182,42 @@ function businessTotals(fromFn) {
   var exp = DB.spends.filter(fromFn).reduce(function (t, s) { return t + (parseFloat(s.amount) || 0); }, 0);
   return { revenue: rev, expenses: exp, profit: rev - exp, estimated: anyMissingCost() };
 }
+/* Monthly-allocated income (owner rule 2026-12-13): stored sale records stay
+   full cash amount on the sale date, but monthly profit counts only one
+   month's portion of a multi-month plan in each month (6 Months Rs 1,600 =>
+   Rs 266.67/month; 1 Year Rs 2,999 => Rs 249.92/month), starting in the sale
+   month. Next month's portion calculates in next month. Monthly cost is the
+   spends dated in that month (a 1-month head purchase lands in its month).
+   Plan parsing from the sale's plan text: "N Year(s)" => 12N months,
+   "N Month(s)" => N, days/short/unknown plans => full amount in sale month. */
+function salePlanMonths(sale) {
+  var p = String((sale && sale.plan) || '').toLowerCase();
+  var m = p.match(/(\d+)\s*(year|yr)/); if (m) return Math.max(1, parseInt(m[1], 10) * 12);
+  m = p.match(/(\d+)\s*(month|mo)/); if (m) return Math.max(1, parseInt(m[1], 10));
+  return 1;
+}
+function allocatedIncomeForMonth(year, month, product) {
+  var total = 0;
+  DB.sales.forEach(function (s) {
+    if (product && (s.product || 'Other') !== product) return;
+    var d = parseDate(s.date); if (!d) return;
+    var months = salePlanMonths(s);
+    var offset = (year - d.getFullYear()) * 12 + ((month - 1) - d.getMonth());
+    if (offset >= 0 && offset < months) total += (parseFloat(s.amount) || 0) / months;
+  });
+  return total;
+}
+function allocatedIncomeThisMonth(product) {
+  var t = new Date();
+  return allocatedIncomeForMonth(t.getFullYear(), t.getMonth() + 1, product);
+}
+function monthlyAllocatedTotals() {
+  var t = new Date();
+  var income = allocatedIncomeForMonth(t.getFullYear(), t.getMonth() + 1);
+  var cash = DB.sales.filter(function (s) { return inMonth(s.date); }).reduce(function (a, s) { return a + (parseFloat(s.amount) || 0); }, 0);
+  var expenses = DB.spends.filter(function (s) { return inMonth(s.date); }).reduce(function (a, s) { return a + (parseFloat(s.amount) || 0); }, 0);
+  return { income: income, cash: cash, expenses: expenses, profit: income - expenses };
+}
 /* ================= v15: orders ================= */
 function orderRef() {
   var mx = 0;
@@ -341,13 +377,13 @@ function renderHome() {
     { n: num(tT.profit), l: "Today's Profit", c: tT.profit >= 0 ? 'green' : 'red' }
   ].map(statHtml).join('');
   /* This Month: Revenue, Expenses, Net Profit, Pending Payments (+ one estimated line) */
-  var mT = businessTotals(function (s) { return inMonth(s.date); });
+  var mT = monthlyAllocatedTotals();
   $('dash-month').innerHTML = [
-    { n: num(mT.revenue), l: 'Monthly Revenue', c: 'green' },
+    { n: num(Math.round(mT.income)), l: 'Monthly Income (allocated)', c: 'green' },
     { n: num(mT.expenses), l: 'Monthly Expenses', c: 'red' },
-    { n: num(mT.profit), l: 'Monthly Net Profit', c: mT.profit >= 0 ? 'green' : 'red' },
+    { n: num(Math.round(mT.profit)), l: 'Monthly Net Profit', c: mT.profit >= 0 ? 'green' : 'red' },
     { n: num(pendingPaymentsTotal()), l: 'Pending Payments', c: 'yellow' }
-  ].map(statHtml).join('') + (anyMissingCost() ? '<div class="tip" style="grid-column:1/-1;margin-top:0">Profit is estimated</div>' : '');
+  ].map(statHtml).join('') + '<div class="tip" style="grid-column:1/-1;margin-top:0">Cash sales this month: ' + num(mT.cash) + ' · multi-month plans count one month at a time' + (anyMissingCost() ? ' · profit is estimated' : '') + '</div>';
   renderHomeAction();
   renderHomeMainAlerts();
   renderHomeSlots();
@@ -793,11 +829,24 @@ function renderReports() {
   var spends = DB.spends.filter(function (s) { return inPeriod(s.date); });
   var tot = sales.reduce(function (a, s) { return a + (parseFloat(s.amount) || 0); }, 0);
   var xTot = spends.reduce(function (a, s) { return a + (parseFloat(s.amount) || 0); }, 0);
-  var stats = [
+  /* Month periods use allocated income for profit; cash sales stay visible. */
+  var allocTot = null;
+  if (reportPeriod === 'month' || reportPeriod === 'lastmonth') {
+    var rt = new Date(); var rOff = reportPeriod === 'lastmonth' ? -1 : 0;
+    var rDate = new Date(rt.getFullYear(), rt.getMonth() + rOff, 1);
+    allocTot = allocatedIncomeForMonth(rDate.getFullYear(), rDate.getMonth() + 1);
+  }
+  var stats = allocTot === null ? [
     { n: String(sales.length), l: 'Orders', c: '' },
-    { n: num(tot), l: 'Sales', c: 'green' },
+    { n: num(tot), l: 'Sales (cash)', c: 'green' },
     { n: num(xTot), l: 'Spends', c: 'red' },
     { n: num(tot - xTot), l: 'Profit', c: tot - xTot >= 0 ? 'green' : 'red' }
+  ] : [
+    { n: String(sales.length), l: 'Orders', c: '' },
+    { n: num(Math.round(allocTot)), l: 'Income (allocated)', c: 'green' },
+    { n: num(tot), l: 'Cash Sales', c: 'green' },
+    { n: num(xTot), l: 'Spends', c: 'red' },
+    { n: num(Math.round(allocTot - xTot)), l: 'Profit', c: allocTot - xTot >= 0 ? 'green' : 'red' }
   ];
   $('report-stats').innerHTML = stats.map(function (s) { return '<div class="stat"><div class="num ' + s.c + '">' + s.n + '</div><div class="lbl">' + s.l + '</div></div>'; }).join('');
 
@@ -812,7 +861,8 @@ function renderReports() {
   }).join('') : '<div class="empty">No sales in this period.</div>';
 
   var byProd = {};
-  sales.forEach(function (s) { var k = s.product || 'Other'; byProd[k] = byProd[k] || { n: 0, sales: 0, cost: 0 }; byProd[k].n++; byProd[k].sales += parseFloat(s.amount) || 0; });
+  sales.forEach(function (s) { var k = s.product || 'Other'; byProd[k] = byProd[k] || { n: 0, sales: 0, cost: 0 }; byProd[k].n++; if (allocTot === null) byProd[k].sales += parseFloat(s.amount) || 0; });
+  if (allocTot !== null) Object.keys(byProd).forEach(function (k) { byProd[k].sales = allocatedIncomeForMonth(rDate.getFullYear(), rDate.getMonth() + 1, k); });
   spends.forEach(function (s) { var k = s.product || 'Other spends'; byProd[k] = byProd[k] || { n: 0, sales: 0, cost: 0 }; byProd[k].cost += parseFloat(s.amount) || 0; });
   var pkeys = Object.keys(byProd).sort(function (a, b) { return (byProd[b].sales - byProd[b].cost) - (byProd[a].sales - byProd[a].cost); });
   $('report-products').innerHTML = pkeys.length ? pkeys.map(function (k) {
@@ -821,23 +871,20 @@ function renderReports() {
   }).join('') : '<div class="empty">No product activity in this period.</div>';
 
   var inc = {}, cst = {};
-  DB.customers.filter(function (c) { return !c.cancelled; }).forEach(function (c) {
-    var amt = parseFloat(c.amount) || 0; if (amt <= 0 || !c.start) return;
-    var pm = planMonths(c.plan); var sy = parseInt(c.start.slice(0, 4), 10), sm = parseInt(c.start.slice(5, 7), 10);
-    for (var i = 0; i < pm; i++) { var k = addMonthKey(sy, sm, i); inc[k] = (inc[k] || 0) + amt / pm; }
+  DB.sales.forEach(function (s) {
+    var amt = parseFloat(s.amount) || 0; var d = parseDate(s.date);
+    if (amt <= 0 || !d) return;
+    var pm = salePlanMonths(s);
+    for (var i = 0; i < pm; i++) { var k = addMonthKey(d.getFullYear(), d.getMonth() + 1, i); inc[k] = (inc[k] || 0) + amt / pm; }
   });
-  var acctById = {}; DB.accounts.forEach(function (a) { acctById[a.id] = a; });
   DB.spends.forEach(function (s) {
-    var amt = parseFloat(s.amount) || 0; if (amt <= 0) return;
-    var a = s.autoFrom ? acctById[s.autoFrom] : null;
-    if (a && a.purchase && a.expiry) {
-      var py = parseInt(a.purchase.slice(0, 4), 10), pmn = parseInt(a.purchase.slice(5, 7), 10);
-      var ey = parseInt(a.expiry.slice(0, 4), 10), em = parseInt(a.expiry.slice(5, 7), 10);
-      var months = Math.max(1, (ey - py) * 12 + (em - pmn));
-      for (var i = 0; i < months; i++) { var k2 = addMonthKey(py, pmn, i); cst[k2] = (cst[k2] || 0) + amt / months; }
-    } else if (s.date) { var k3 = s.date.slice(0, 7); cst[k3] = (cst[k3] || 0) + amt; }
+    var amt = parseFloat(s.amount) || 0;
+    if (amt <= 0 || !s.date) return;
+    var k3 = s.date.slice(0, 7); cst[k3] = (cst[k3] || 0) + amt;
   });
-  var mkeys = Object.keys(inc).concat(Object.keys(cst)).filter(function (v, i, arr) { return arr.indexOf(v) === i; }).sort().reverse().slice(0, 8);
+  var nowD = new Date();
+  var nextKey = addMonthKey(nowD.getFullYear(), nowD.getMonth() + 1, 1);
+  var mkeys = Object.keys(inc).concat(Object.keys(cst)).filter(function (v, i, arr) { return arr.indexOf(v) === i && v <= nextKey; }).sort().reverse().slice(0, 9);
   $('report-monthly').innerHTML = mkeys.length ? mkeys.map(function (k) {
     var i2 = inc[k] || 0, c2 = cst[k] || 0, pl = i2 - c2;
     return '<div class="card"><div class="money-row"><div><div class="svc">' + esc(monthLabel(k)) + '</div><div class="sub">Income ' + num(Math.round(i2)) + ' · Cost ' + num(Math.round(c2)) + '</div></div><div class="' + (pl >= 0 ? 'amt-in' : 'amt-out') + '">' + (pl >= 0 ? '+' : '−') + num(Math.round(Math.abs(pl))) + '</div></div></div>';
@@ -893,13 +940,15 @@ function renderMoney() {
   var sM = sumWhere(DB.sales, function (s) { return inMonth(s.date); });
   var xT = sumWhere(DB.spends, function (s) { return inToday(s.date); });
   var xM = sumWhere(DB.spends, function (s) { return inMonth(s.date); });
+  var allocM = allocatedIncomeThisMonth();
   var stats = [
     { n: num(sT), l: 'Sales Today', c: 'green' },
     { n: num(sW), l: 'Sales This Week', c: 'green' },
-    { n: num(sM), l: 'Sales This Month', c: 'green' },
+    { n: num(sM), l: 'Cash Sales This Month', c: 'green' },
+    { n: num(Math.round(allocM)), l: 'Income This Month (allocated)', c: 'green' },
     { n: num(xT), l: 'Spends Today', c: 'red' },
     { n: num(xM), l: 'Spends This Month', c: 'red' },
-    { n: num(sM - xM), l: 'Profit This Month', c: sM - xM >= 0 ? 'green' : 'red' }
+    { n: num(Math.round(allocM - xM)), l: 'Profit This Month', c: allocM - xM >= 0 ? 'green' : 'red' }
   ];
   $('money-stats').innerHTML = stats.map(function (s) { return '<div class="stat"><div class="num ' + s.c + '">' + s.n + '</div><div class="lbl">' + s.l + '</div></div>'; }).join('');
 
@@ -917,8 +966,9 @@ function renderMoney() {
   }).join('') : '<div class="empty">No spends yet.</div>';
 
   var byProd = {};
-  DB.sales.filter(function (s) { return inMonth(s.date); }).forEach(function (s) {
-    var k = s.product || 'Other'; byProd[k] = byProd[k] || { sales: 0, spends: 0 }; byProd[k].sales += parseFloat(s.amount) || 0;
+  DB.sales.forEach(function (s) {
+    var k = s.product || 'Other';
+    if (!byProd[k]) { var a2 = allocatedIncomeThisMonth(k); if (a2 > 0) byProd[k] = { sales: a2, spends: 0 }; }
   });
   DB.spends.filter(function (s) { return inMonth(s.date); }).forEach(function (s) {
     var k = s.product || 'Other spends'; byProd[k] = byProd[k] || { sales: 0, spends: 0 }; byProd[k].spends += parseFloat(s.amount) || 0;
@@ -933,7 +983,7 @@ function renderMoney() {
   }
   var keys = Object.keys(byProd);
   $('profit-list').innerHTML = keys.length ? keys.map(function (k) {
-    var p = byProd[k].sales - byProd[k].spends;
+    var p = Math.round(byProd[k].sales - byProd[k].spends);
     return '<div class="card"><div class="money-row"><div><div class="svc">' + esc(k) + '</div><div class="sub">Sales ' + num(byProd[k].sales) + ' · Spends ' + num(byProd[k].spends) + '</div></div><div class="' + (p >= 0 ? 'amt-in' : 'amt-out') + '">' + num(p) + '</div></div></div>';
   }).join('') : '<div class="empty">No money activity this month yet.</div>';
 }
