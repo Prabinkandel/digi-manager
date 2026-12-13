@@ -723,7 +723,13 @@ function customerCardHtml(c) {
    row opens the same customer detail (document-level data-cust handler). */
 function renderOthers() {
   var el = $('others-list'); if (!el) return;
-  var list = DB.customers.filter(function (c) { return !c.accountId && !c.cancelled; });
+  /* Other Subs = single-sale products only. Netflix / Prime Video / Spotify
+     Premium are main services and stay on Home, even when a customer has no
+     accountId (e.g. Spotify pre-activated on their own email). */
+  var list = DB.customers.filter(function (c) {
+    return !c.accountId && !c.cancelled &&
+      ['Netflix', 'Prime Video', 'Spotify Premium'].indexOf(c.service) === -1;
+  });
   if (!list.length) { el.innerHTML = '<div class="empty">No other subscriptions yet.</div>'; return; }
   var groups = {};
   list.forEach(function (c) { var k = c.service || 'Other'; (groups[k] = groups[k] || []).push(c); });
